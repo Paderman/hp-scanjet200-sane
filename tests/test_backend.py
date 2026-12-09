@@ -41,7 +41,8 @@ class BackendTests(unittest.TestCase):
  def test_gray_and_resolution_constraint(self):
   value=c.create_string_buffer(b'Gray');info=I()
   self.assertEqual(lib.sane_hp200_control_option(self.h,1,1,value,c.byref(info)),0)
-  self.assertEqual(self.setword(2,600)[0],300)
+  self.assertEqual(self.setword(2,1200)[0],600)  # snaps to the highest listed
+  self.setword(2,300)
   self.setword(6,2*65536);p=Params()
   lib.sane_hp200_get_parameters(self.h,c.byref(p))
   self.assertEqual((p.format,p.bpl),(0,2486))
@@ -58,5 +59,111 @@ class BackendTests(unittest.TestCase):
   self.assertEqual(lib.sane_hp200_start(self.h),4)
   h=H();self.assertEqual(lib.sane_hp200_open(b'usb',c.byref(h)),3)
   self.assertEqual(lib.sane_hp200_set_io_mode(self.h,1),1)
+
+ def test_software_resolutions(self):
+  self.setword(5,40*65536);self.setword(6,30*65536)  # 474x354 px at 300 dpi
+  for dpi,size in {75:(119,89),100:(158,118),150:(237,177),200:(316,236),300:(474,354),600:(948,708)}.items():
+   self.assertEqual(self.setword(2,dpi),(dpi,4))  # exact, RELOAD_PARAMS only
+   p=Params();lib.sane_hp200_get_parameters(self.h,c.byref(p))
+   self.assertEqual((p.width,p.lines,p.bpl),size+(size[0]*3,))
+   val=I();lib.sane_hp200_control_option(self.h,2,0,c.byref(val),None)
+   self.assertEqual(val.value,dpi)
+   self.assertEqual(lib.sane_hp200_start(self.h),0)
+   data=bytearray();buf=c.create_string_buffer(4096);n=I()
+   while lib.sane_hp200_read(self.h,buf,len(buf),c.byref(n))==0:data.extend(buf.raw[:n.value])
+   self.assertEqual(len(data),p.bpl*p.lines)
+  # Unlisted values snap to the nearest listed resolution, never above 600.
+  self.assertEqual(self.setword(2,120),(100,5))
+  self.assertEqual(self.setword(2,1200),(600,5))
+
+class BridgeScalingTests(unittest.TestCase):
+ def test_downscale_matches_backend_size(self):
+  import sys;sys.path.insert(0,str(Path('driver').resolve()))
+  import numpy as np, sane_bridge as b
+  img=np.full((354,472,3),200,np.uint8);img[:,:236]=10
+  for dpi in (75,100,150,200):
+   w,h=b.out_size(472,dpi),b.out_size(354,dpi)
+   out=b.downscale(img,w,h)
+   self.assertEqual((out.shape,out.dtype),((h,w,3),np.uint8))
+   self.assertEqual((int(out[0,0,0]),int(out[-1,-1,2])),(10,200))
+   self.assertEqual(b.downscale(img[:,:,0],w,h).shape,(h,w))
+  self.assertEqual(b.out_size(1,75),1)
+  self.assertEqual([b.hardware_dpi(d) for d in (75,150,300,600)],[300,300,300,600])
+  self.assertEqual(b.out_size(474,600),948)
+
+class DriverTests(unittest.TestCase):
+ """Python driver without a scanner: captured programs and strip decoder."""
+ @classmethod
+ def setUpClass(cls):
+  import sys;sys.path.insert(0,str(Path('driver').resolve()))
+  import scanjet200;cls.m=scanjet200
+ def test_programs_load(self):
+  m=self.m
+  for dpi in m.HW_DPIS:
+   rows=m.page_rows(dpi)
+   ops,blob=m.load_program(rows,dpi=dpi)
+   self.assertEqual(ops[-1][0],'CO')  # ends with the scan start write
+   _,_,_,off,n=ops[-1][1];self.assertEqual(bytes(blob[off:off+n]),b'\x0f\xff')
+  self.assertEqual((m.width(600),m.page_rows(600),m.visible(600)),(5160,7016,4972))
+  with self.assertRaises(ValueError):m.load_program(10,dpi=1200)
+ def test_lines_register_patched(self):
+  m=self.m
+  for dpi in m.HW_DPIS:
+   ops,blob=m.load_program(1234,dpi=dpi);regs={}
+   for kind,nums in ops:
+    if kind=='CO' and nums[:2]==[4,0x83]:
+     off,n=nums[-2:]
+     for i in range(off,off+n-1,2):regs[blob[i]]=blob[i+1]
+   self.assertEqual((regs[0x25]<<16)|(regs[0x26]<<8)|regs[0x27],1234*3)
+   self.assertEqual((regs[0x3d]<<16)|(regs[0x3e]<<8)|regs[0x3f],m.FEED[dpi])
+ def test_decode_strips_and_crop(self):
+  import numpy as np, tempfile, os
+  m=self.m;rows=m.STRIP+40;w=m.width(600)
+  rng=np.random.default_rng(0)
+  with tempfile.TemporaryDirectory() as tmp:
+   raw=os.path.join(tmp,'f.raw');rng.integers(2000,60000,(rows,3,w)).astype('>u2').tofile(raw)
+   cal=os.path.join(tmp,'calibration-600.npz')
+   np.savez_compressed(cal,white=np.full((w,3),61000,np.float32),dark=np.full((w,3),1500,np.float32),dpi=np.array(600))
+   full=m.decode(raw,rows,cal,600)
+   self.assertEqual(full.shape,(rows,m.visible(600),3))
+   self.assertTrue(np.array_equal(m.decode(raw,rows,cal,600,crop=(7,rows,30,900)),full[7:,30:900]))
+   # each sensor line arrives mirrored
+   planes=np.fromfile(raw,'>u2').reshape(rows,3,w)
+   o=m.X_OFFSET[600];self.assertLessEqual(o+m.visible(600),w)
+   ref=np.clip((planes[:,:,::-1].transpose(0,2,1)[:, o:o+m.visible(600)].astype(np.float32)-1500)/59500,0,1)
+   self.assertLessEqual(int(np.abs(full.astype(int)-np.rint(np.where(ref<=.0031308,ref*12.92,1.055*ref**(1/2.4)-.055)*255)).max()),1)
+   with self.assertRaises(ValueError):m.decode(raw,rows,cal,300)
+
+class BridgeEndToEndTests(unittest.TestCase):
+ """sane_bridge.main with a fake scanner: hardware pass, crop and output size."""
+ def run_bridge(self,args):
+  import sys,io,types,tempfile,os,numpy as np
+  sys.path.insert(0,str(Path('driver').resolve()))
+  import sane_bridge as b, scanjet200 as m
+  calls=[];tmp=tempfile.mkdtemp()
+  class Fake:
+   def open(self):pass
+   def close(self):pass
+   def capture(self,rows,path,lamp_off=False,dpi=300):
+    calls.append((rows,dpi));np.full((rows,3,m.width(dpi)),30000,'>u2').tofile(str(path))
+  def cal(directory,dpi):
+   path=Path(tmp)/('calibration-%d.npz'%dpi);w=m.width(dpi)
+   np.savez_compressed(str(path),white=np.full((w,3),60000,np.float32),dark=np.zeros((w,3),np.float32),dpi=np.array(dpi))
+   return path
+  out=io.BytesIO();old=(sys.argv,sys.stdout,b.Scanner,b.calibration_path)
+  sys.argv=['sane_bridge.py']+[str(a) for a in args];sys.stdout=types.SimpleNamespace(buffer=out)
+  b.Scanner,b.calibration_path=Fake,cal
+  try:
+   b.main()
+  finally:sys.argv,sys.stdout,b.Scanner,b.calibration_path=old
+  import struct;magic,w,h,ch=struct.unpack('<4sIII',out.getvalue()[:16])
+  self.assertEqual(len(out.getvalue()),16+w*h*ch)
+  return calls,(w,h,ch)
+ def test_600_is_hardware_pass(self):
+  calls,size=self.run_bridge([10,20,100,50,'Color',600])
+  self.assertEqual(calls,[(140,600)]);self.assertEqual(size,(200,100,3))
+ def test_150_downscales_300_pass(self):
+  calls,size=self.run_bridge([10,20,100,50,'Gray',150])
+  self.assertEqual(calls,[(70,300)]);self.assertEqual(size,(50,25,1))
 
 if __name__=='__main__':unittest.main()

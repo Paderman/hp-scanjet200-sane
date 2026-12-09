@@ -1,0 +1,6 @@
+__pycache__/
+*.so
+*.so.1
+captures/
+calibration-*.npz
+testblatt.pdf

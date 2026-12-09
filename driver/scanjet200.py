@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Experimental Linux port of kropochev/scanjet200 (MIT), Python >=3.6.
-Only HP 03f0:1c05, hardware pass 300 dpi. Not a SANE backend.
+Only HP 03f0:1c05, hardware passes 300 and 600 dpi (captured programs
+data/hp_<dpi>.txt/.bin). Not a SANE backend.
 """
 import argparse
 import json
@@ -15,13 +16,48 @@ import time
 
 DATA = Path(__file__).resolve().parent / 'data'
 LOG = logging.getLogger('scanjet200')
-WIDTH, PAGE_ROWS, CHUNK, FEED = 2580, 3508, 196080, 543
+# Values at 300 dpi; other hardware resolutions scale linearly (see width()).
+WIDTH, PAGE_ROWS, CHUNK, VISIBLE = 2580, 3508, 196080, 2486
+HW_DPIS = (300, 600)
+# Register 0x3d: feed to the scan start (about 0.024 mm per step). Measured on
+# hardware with tools/make_testchart.py so that the image starts at the paper
+# top edge (line A at 12.00 / 11.98 mm). The Windows driver writes 503 / 449,
+# the original port used 543 for 300 dpi (1.5 mm of the page were cut off).
+# None keeps the captured value.
+FEED = {300: 464, 600: 405}
+# First used sensor column (after mirroring) so the image starts at the paper
+# left edge; measured with the test chart (line B 1.71 / 1.79 mm too far right).
+# The sensor line has spare columns: width() - visible() = 94 px at 300 dpi.
+X_OFFSET = {300: 20, 600: 42}
+STRIP = 256  # rows decoded at once, bounds memory use at 600 dpi
 
 
-def load_program(rows, lamp_off=False):
-    blob = bytearray((DATA / 'hp_300.bin').read_bytes())
+def check_dpi(dpi):
+    if dpi not in HW_DPIS:
+        raise ValueError('Unsupported hardware resolution %r dpi' % (dpi,))
+    return dpi
+
+
+def width(dpi=300):
+    """Pixels per raw sensor line at a hardware resolution."""
+    return WIDTH * check_dpi(dpi) // 300
+
+
+def page_rows(dpi=300):
+    """Rows of a full A4 page at a hardware resolution."""
+    return PAGE_ROWS * check_dpi(dpi) // 300
+
+
+def visible(dpi=300):
+    """Usable pixels per line (glass width) at a hardware resolution."""
+    return VISIBLE * check_dpi(dpi) // 300
+
+
+def load_program(rows, lamp_off=False, dpi=300):
+    check_dpi(dpi)
+    blob = bytearray((DATA / ('hp_%d.bin' % dpi)).read_bytes())
     ops, start, line_index, feed_index = [], None, None, None
-    for line in (DATA / 'hp_300.txt').read_text().splitlines():
+    for line in (DATA / ('hp_%d.txt' % dpi)).read_text().splitlines():
         fields = line.split()
         if not fields:
             continue
@@ -45,7 +81,10 @@ def load_program(rows, lamp_off=False):
         ops.append((kind, nums))
     if start is None or line_index is None or feed_index is None:
         raise ValueError('Missing captured start/geometry writes')
-    for idx, address, value in [(line_index, 0x25, rows * 3), (feed_index, 0x3d, FEED)]:
+    patches = [(line_index, 0x25, rows * 3)]
+    if FEED[dpi] is not None:
+        patches.append((feed_index, 0x3d, FEED[dpi]))
+    for idx, address, value in patches:
         off, length = ops[idx][1][-2:]
         found = set()
         for i in range(off, off + length - 1, 2):
@@ -72,7 +111,7 @@ class Scanner:
         self.core, self.util = usb.core, usb.util
         self.dev = usb.core.find(idVendor=0x03f0, idProduct=0x1c05)
         if self.dev is None:
-            raise RuntimeError('HP Scanjet 200 (03f0:1c05) nenalezen na USB')
+            raise RuntimeError('HP Scanjet 200 (03f0:1c05) not found on USB')
         self.claimed = False
         self.detached = False
 
@@ -156,8 +195,8 @@ class Scanner:
             self.ahb(0x10000000 + i * 0x4000, boot['slope'])
             self.wr(after, 0)
 
-    def replay(self, rows, lamp_off=False):
-        ops, blob = load_program(rows, lamp_off)
+    def replay(self, rows, lamp_off=False, dpi=300):
+        ops, blob = load_program(rows, lamp_off, dpi)
         for kind, nums in ops:
             if kind == 'CO':
                 req, val, idx, off, length = nums
@@ -204,7 +243,7 @@ class Scanner:
         if not self.home():
             raise RuntimeError('Carriage did not return home; disconnect USB before next test')
 
-    def capture(self, rows, path, lamp_off=False):
+    def capture(self, rows, path, lamp_off=False, dpi=300):
         # Do not change boot registers while a previous pass is moving.
         status = self.reg(0x101)
         if status & 1 and not self.home():
@@ -213,11 +252,11 @@ class Scanner:
         status = self.reg(0x101)
         if status and not (status & 8 and not status & 1):
             raise RuntimeError('Carriage is not home; reconnect USB and retry')
-        expected, received = rows * 3 * WIDTH * 2, 0
+        expected, received = rows * 3 * width(dpi) * 2, 0
         started = False
         try:
             started = True  # cleanup also if replay fails after starting motor
-            self.replay(rows, lamp_off)
+            self.replay(rows, lamp_off, dpi)
             with open(str(path), 'wb') as sink:
                 while received < expected:
                     self.wait_data()
@@ -244,51 +283,92 @@ class Scanner:
             raise RuntimeError('Incomplete frame')
 
 
-def raw_image(raw, rows):
-    import numpy as np
-    planes = np.fromfile(str(raw), dtype='>u2')
-    if planes.size != rows * 3 * WIDTH:
+def raw_planes(raw, rows, dpi=300):
+    """Raw frame as read-only memmap (rows, 3, width): big endian uint16 planes."""
+    w = width(dpi)
+    if Path(str(raw)).stat().st_size != rows * 3 * w * 2:
         raise ValueError('Incomplete raw frame')
-    return planes.reshape(rows, 3, WIDTH)[:, :, ::-1].transpose(0, 2, 1)
-
-
-def make_profile(dark_raw, white_raw, dark_rows, white_rows, path):
     import numpy as np
-    dark = raw_image(dark_raw, dark_rows)[20:].mean(axis=0)
-    white = raw_image(white_raw, white_rows)[white_rows//5:white_rows*4//5:3].mean(axis=0)
+    return np.memmap(str(raw), dtype='>u2', mode='r', shape=(rows, 3, w))
+
+
+def rgb_rows(planes, r0, r1):
+    """Rows r0:r1 as (n, width, 3); each sensor line arrives mirrored."""
+    return planes[r0:r1, :, ::-1].transpose(0, 2, 1)
+
+
+def raw_image(raw, rows, dpi=300):
+    import numpy as np
+    return np.asarray(rgb_rows(raw_planes(raw, rows, dpi), 0, rows))
+
+
+def load_profile(path, dpi=300):
+    """Validated (white, dark) float32 arrays of shape (width, 3)."""
+    import numpy as np
+    n, v = width(dpi), visible(dpi)
+    with np.load(str(path), allow_pickle=False) as profile:
+        white, dark = profile['white'], profile['dark']
+        if white.shape != (n, 3) or dark.shape != (n, 3) or int(profile['dpi']) != dpi:
+            raise ValueError('Invalid calibration profile for %d dpi: %s' % (dpi, path))
+        if not np.isfinite(white).all() or not np.isfinite(dark).all():
+            raise ValueError('Non-finite calibration profile')
+        o = X_OFFSET[dpi]
+        if np.any((white-dark)[o:o+v] <= 0):
+            raise ValueError('Invalid white/dark separation')
+        return white.astype(np.float32), dark.astype(np.float32)
+
+
+def calibration_path(directory, dpi=300):
+    return Path(directory) / ('calibration-%d.npz' % check_dpi(dpi))
+
+
+def make_profile(dark_raw, white_raw, dark_rows, white_rows, path, dpi=300):
+    import numpy as np
+    v, o = visible(dpi), X_OFFSET[dpi]
+    dark = raw_image(dark_raw, dark_rows, dpi)[20 * dpi // 300:].mean(axis=0)
+    white = raw_image(white_raw, white_rows, dpi)[white_rows//5:white_rows*4//5:3].mean(axis=0)
     if np.median(dark[:, 1]) >= 16384:
         raise ValueError('Dark reference too bright: lamp did not switch off')
-    if np.median(white[:2486, 1]) <= max(4096, 2*np.median(dark[:2486, 1])):
+    if np.median(white[o:o+v, 1]) <= max(4096, 2*np.median(dark[o:o+v, 1])):
         raise ValueError('White reference too dark')
-    if np.mean((white-dark)[:2486] < 2048) > .01:
+    if np.mean((white-dark)[o:o+v] < 2048) > .01:
         raise ValueError('White paper does not cover sensor or insufficient signal')
-    saturated = np.mean(white[:2486] >= 65000, axis=0)
+    saturated = np.mean(white[o:o+v] >= 65000, axis=0)
     LOG.warning('White reference near clipping R/G/B: %s; clipped detail cannot be restored', saturated)
     with open(str(path), 'wb') as sink:
         np.savez_compressed(sink, white=white.astype(np.float32),
-                            dark=dark.astype(np.float32), dpi=np.array(300))
+                            dark=dark.astype(np.float32), dpi=np.array(dpi))
 
 
-def decode(raw, rows, calibration=None):
+def decode(raw, rows, calibration=None, dpi=300, crop=None):
+    """Decode a raw frame to sRGB uint8 (rows, visible, 3).
+
+    crop=(y0, y1, x0, x1) in hardware pixels returns only that part; rows are
+    processed in strips so 600 dpi frames do not need several GB of memory.
+    Column 0 of the result is sensor column X_OFFSET[dpi] (paper left edge).
+    """
     import numpy as np
-    rgb = raw_image(raw, rows).astype(np.float32)
+    v, o = visible(dpi), X_OFFSET[dpi]
+    y0, y1, x0, x1 = crop if crop is not None else (0, rows, 0, v)
+    if not (0 <= y0 < y1 <= rows and 0 <= x0 < x1 <= v):
+        raise ValueError('Invalid decode crop %r' % (crop,))
+    planes = raw_planes(raw, rows, dpi)
     if calibration is not None:
-        with np.load(str(calibration), allow_pickle=False) as profile:
-            white, dark = profile['white'], profile['dark']
-            if white.shape != (WIDTH, 3) or dark.shape != (WIDTH, 3) or int(profile['dpi']) != 300:
-                raise ValueError('Invalid calibration profile')
-            if not np.isfinite(white).all() or not np.isfinite(dark).all():
-                raise ValueError('Non-finite calibration profile')
-            if np.any((white-dark)[:2486] <= 0):
-                raise ValueError('Invalid white/dark separation')
-        linear = np.clip((rgb[:, :2486] - dark[:2486]) / np.maximum(1, white[:2486]-dark[:2486]), 0, 1)
+        white, dark = load_profile(calibration, dpi)
+        offset = dark[o+x0:o+x1]
+        denom = np.maximum(1, white[o+x0:o+x1] - dark[o+x0:o+x1])
     else:
-        rgb = rgb[:, :2486, :]
-        low, high = np.percentile(rgb[::max(1, rows//100)], [2, 98])
-        linear = np.clip((rgb - low) / max(1, high-low), 0, 1)
-    encoded = np.where(linear <= .0031308, linear * 12.92,
-                       1.055 * np.power(linear, 1/2.4) - .055)
-    return np.rint(encoded * 255).clip(0, 255).astype(np.uint8)
+        sample = rgb_rows(planes[::max(1, rows//100)], 0, None)[:, o:o+v].astype(np.float32)
+        low, high = np.percentile(sample, [2, 98])
+        offset, denom = low, max(1, high - low)  # float64 like the original decoder
+    out = np.empty((y1 - y0, x1 - x0, 3), np.uint8)
+    for r in range(y0, y1, STRIP):
+        e = min(y1, r + STRIP)
+        linear = np.clip((rgb_rows(planes, r, e)[:, o+x0:o+x1].astype(np.float32) - offset) / denom, 0, 1)
+        encoded = np.where(linear <= .0031308, linear * 12.92,
+                           1.055 * np.power(linear, 1/2.4) - .055)
+        out[r-y0:e-y0] = np.rint(encoded * 255).clip(0, 255)
+    return out
 
 
 def main():
@@ -297,7 +377,8 @@ def main():
     parser.add_argument('--height', type=float, default=30, help='height in mm, default 30; full A4: 297')
     parser.add_argument('-o', '--output', default='test.png')
     parser.add_argument('--raw', help='existing raw file for offline decode')
-    parser.add_argument('--calibration', default='calibration-300.npz')
+    parser.add_argument('--dpi', type=int, choices=HW_DPIS, default=300, help='hardware resolution')
+    parser.add_argument('--calibration', help='profile, default calibration-<dpi>.npz')
     parser.add_argument('--no-calibration', action='store_true')
     parser.add_argument('--keep-raw', action='store_true')
     parser.add_argument('--verbose', action='store_true')
@@ -306,10 +387,14 @@ def main():
                         format='%(levelname)s: %(message)s')
     if not math.isfinite(args.height) or not 1 <= args.height <= 297:
         parser.error('--height must be 1..297 mm')
-    rows = min(PAGE_ROWS, round(PAGE_ROWS * args.height / 297))
+    dpi = args.dpi
+    if args.calibration is None:
+        args.calibration = str(calibration_path('.', dpi))
+    rows = min(page_rows(dpi), round(page_rows(dpi) * args.height / 297))
     if args.command == 'check-data':
-        ops, blob = load_program(rows)
-        print('Captured data OK: %d operations, %d payload bytes, %d RGB rows' % (len(ops), len(blob), rows))
+        ops, blob = load_program(rows, dpi=dpi)
+        print('Captured data OK (%d dpi): %d operations, %d payload bytes, %d RGB rows'
+              % (dpi, len(ops), len(blob), rows))
         return
     if args.command == 'decode':
         if not args.raw:
@@ -318,13 +403,13 @@ def main():
         output = Path(args.output).expanduser()
         if output.exists() or output.suffix.lower() not in ('.png', '.tif', '.tiff'):
             parser.error('Choose a new PNG/TIFF output path')
-        size = Path(args.raw).stat().st_size
-        if not size or size % (WIDTH*6) or size > PAGE_ROWS*WIDTH*6:
-            parser.error('Invalid raw file size')
+        size, line = Path(args.raw).stat().st_size, width(dpi) * 6
+        if not size or size % line or size > page_rows(dpi) * line:
+            parser.error('Invalid raw file size for %d dpi' % dpi)
         profile = None if args.no_calibration else Path(args.calibration)
         if profile is not None and not profile.exists():
             parser.error('Calibration missing; use --no-calibration for original decoder')
-        Image.fromarray(decode(args.raw, size//(WIDTH*6), profile), 'RGB').save(str(output), dpi=(300, 300))
+        Image.fromarray(decode(args.raw, size//line, profile, dpi), 'RGB').save(str(output), dpi=(dpi, dpi))
         print('Saved: ' + str(output))
         return
     dev = Scanner()
@@ -347,10 +432,10 @@ def main():
             print('Calibration: clean WHITE A4 must cover glass, lid closed.', flush=True)
             with tempfile.TemporaryDirectory(prefix='scanjet-cal-', dir=str(profile.parent)) as tmp:
                 dark_raw, white_raw = Path(tmp)/'dark.raw', Path(tmp)/'white.raw'
-                dark_rows, white_rows = round(PAGE_ROWS*20/297), round(PAGE_ROWS*60/297)
-                dev.capture(dark_rows, dark_raw, lamp_off=True)
-                dev.capture(white_rows, white_raw)
-                make_profile(dark_raw, white_raw, dark_rows, white_rows, profile)
+                dark_rows, white_rows = round(page_rows(dpi)*20/297), round(page_rows(dpi)*60/297)
+                dev.capture(dark_rows, dark_raw, lamp_off=True, dpi=dpi)
+                dev.capture(white_rows, white_raw, dpi=dpi)
+                make_profile(dark_raw, white_raw, dark_rows, white_rows, profile, dpi)
             print('Calibration saved: ' + str(profile))
             return
         output = Path(args.output).expanduser().resolve()
@@ -362,8 +447,9 @@ def main():
         os.close(fd)
         raw = Path(name)
         try:
-            dev.capture(rows, raw)
-            Image.fromarray(decode(raw, rows, None if args.no_calibration or not Path(args.calibration).exists() else Path(args.calibration)), 'RGB').save(str(output), dpi=(300, 300))
+            dev.capture(rows, raw, dpi=dpi)
+            profile = None if args.no_calibration or not Path(args.calibration).exists() else Path(args.calibration)
+            Image.fromarray(decode(raw, rows, profile, dpi), 'RGB').save(str(output), dpi=(dpi, dpi))
             print('Saved: ' + str(output))
         finally:
             if args.keep_raw:

@@ -10,7 +10,11 @@ This is an independent experimental project, not an official HP or SANE release.
 
 ## Features
 
-- 300 dpi; RGB color and grayscale, 8 bits per channel
+- 300 and 600 dpi hardware passes, each replaying its own USB program captured
+  from the Windows driver (`driver/data/hp_<dpi>.*`)
+- 75, 100, 150 and 200 dpi are produced by downscaling the calibrated 300 dpi
+  image in software (Pillow Lanczos), as the Windows driver does as well
+- RGB color and grayscale, 8 bits per channel
 - A4 and rectangular selection; software cropping
 - Per-column two-point dark/white calibration
 - Cancellation requests parking through the Python worker
@@ -24,6 +28,9 @@ sudo apt update
 sudo apt install build-essential libsane-dev libusb-1.0-0-dev sane-utils xsane python3-usb python3-numpy python3-pil
 sudo bash install.sh
 ```
+
+The scripts print German or Czech messages when `LANG` is `de_*` or `cs_*`,
+otherwise English; `HP200_LANG=de|cs|en` overrides this.
 
 Reconnect the scanner and check detection as your normal desktop user:
 
@@ -40,12 +47,13 @@ No scanner-specific calibration is distributed. Close scanning applications,
 place a clean blank white A4 sheet directly on the glass and close the lid:
 
 ```bash
-sudo bash calibrate.sh
+sudo bash calibrate.sh        # 300 dpi (also used for 75–200 dpi)
+sudo bash calibrate.sh 600    # 600 dpi
 ```
 
 Press Enter when ready. Two short passes measure dark and white reference.
-The validated profile is installed at
-`/usr/local/share/hp200-sane/calibration-300.npz`.
+Each hardware resolution needs its own profile, installed as
+`/usr/local/share/hp200-sane/calibration-<dpi>.npz`.
 Do not calibrate while XSane or another scanner process is running.
 Repeat this command if a new profile is needed. Existing calibration is
 replaced only after a successful measurement. Do not commit profiles to Git.
@@ -64,15 +72,35 @@ Use XSane as the normal user, without sudo. Disable frontend automatic color
 adjustments for the first comparison with the calibrated Python output.
 Image acquisition and decoding finish before pixels reach the frontend, so
 XSane may appear busy without progress during acquisition. Preview has no
-lower-resolution hardware mode. A Y crop captures down to the crop bottom.
+lower-resolution hardware mode: 75–200 dpi still run the full 300 dpi pass. A Y crop captures down to the crop bottom.
+A full A4 page at 600 dpi produces about 217 MB raw data; decoding runs in
+strips, so memory use stays moderate.
 
 ## Status and limits
 
 Direct Python capture and calibration have been confirmed on one scanner
 under Ubuntu 18.04. Detection through the installed SANE backend has been
 confirmed (`hp200:usb`). Full hardware scanning through XSane has not yet been
-reported in this project. There is no support for ADF, other resolutions,
-nonblocking I/O or network/saned operation.
+reported in this project. 600 dpi has been tested on hardware through
+`scanimage` (calibration and full A4 scans). With the test chart, the image
+start was aligned to the paper top and left edge within 0.05 mm at 300 and
+600 dpi (feed register 0x3d, first sensor column). The scale is about 0.15 %
+(horizontal) and 0.27 % (vertical) short; this is not corrected.
+There is no support for ADF, 1200/2400 dpi, nonblocking I/O or network/saned
+operation. The Windows driver scans 1200 and 2400 dpi natively, but its
+captures of those modes contain calibration passes that cannot be replayed
+as they are.
+
+## USB captures
+
+`tools/pcap2program.py` converts a Linux usbmon capture (Wireshark/dumpcap on
+`usbmonN`) of the Windows driver into the `hp_<dpi>.txt/.bin` replay format;
+`--first-pass` stops at the first scan start like `hp_300.txt`. Captures are
+not part of the repository.
+
+`tools/make_testchart.py` creates a printable A4 test chart (reference lines,
+rulers, crosses, line pairs, grey wedge); `tools/analyse_testchart.py`
+measures a scan of it: start position, scale and skew in millimetres.
 
 C backend tests cover byte streaming, crops, grayscale parameters,
 resolution constraints, repeat scans, invalid geometry and cancellation.
