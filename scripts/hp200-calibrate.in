@@ -63,7 +63,8 @@ for dpi in "${dpis[@]}"; do
  report "$done_count" "$total" "$dpi"
  msg calibrating "$dpi"
  profile="$tmpdir/calibration-$dpi.npz"
- "$PYTHON" "$DATADIR/scanjet200.py" calibrate --dpi "$dpi" --calibration "$profile"
+ # No __pycache__ in the installed (package-owned) directory.
+ PYTHONDONTWRITEBYTECODE=1 "$PYTHON" "$DATADIR/scanjet200.py" calibrate --dpi "$dpi" --calibration "$profile"
  # Replace the old profile only after a successful measurement.
  install -m 644 "$profile" "$STATEDIR/calibration-$dpi.npz"
  done_count=$((done_count + 1))

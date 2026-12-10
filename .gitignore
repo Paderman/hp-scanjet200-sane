@@ -5,3 +5,4 @@ captures/
 calibration-*.npz
 testblatt.pdf
 .build-config
+dist/

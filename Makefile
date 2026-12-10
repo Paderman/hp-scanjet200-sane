@@ -47,6 +47,7 @@ install: all
 	install -m 755 libsane-hp200.so.1 $(DESTDIR)$(SANE_LIBDIR)/
 	ln -sf libsane-hp200.so.1 $(DESTDIR)$(SANE_LIBDIR)/libsane-hp200.so
 	printf 'hp200\n' > $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200
+	chmod 644 $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200
 	install -m 644 70-hp200-sane.rules $(DESTDIR)$(UDEVDIR)/
 	$(SUBST) scripts/hp200-calibrate.in > $(DESTDIR)$(BINDIR)/hp200-calibrate
 	$(SUBST) scripts/hp200-calibrate-gui.in > $(DESTDIR)$(BINDIR)/hp200-calibrate-gui

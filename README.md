@@ -23,6 +23,21 @@ This is an independent experimental project, not an official HP or SANE release.
 
 ## Installation
 
+### Debian/Ubuntu package
+
+`bash packaging/build-deb.sh` builds `dist/hp200-sane_<version>_<arch>.deb`
+(build requirements as below, no root needed). Install it with
+
+```bash
+sudo apt install ./dist/hp200-sane_*.deb
+```
+
+apt pulls in the runtime dependencies. Remove a manual installation first
+(`sudo bash uninstall.sh`); the package takes over its calibration profiles.
+`sudo apt remove hp200-sane` keeps the calibration, `apt purge` removes it.
+
+### From source
+
 Unpack or clone this repository and open a terminal in its root directory.
 Debian, Ubuntu, Kubuntu, Mint:
 
