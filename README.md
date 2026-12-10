@@ -34,6 +34,10 @@ installing and loading the backend in a container of the distribution.
 | Fedora, openSUSE | `bash packaging/build-rpm.sh` (needs `rpm-build`) | `sudo dnf install ./dist/hp200-sane-*.x86_64.rpm` or `sudo zypper install ...` |
 | Arch, Manjaro | `cd packaging/arch && makepkg -si` | (done by `makepkg -i`) |
 
+Prebuilt packages are attached to the [releases](https://github.com/Paderman/hp-scanjet200-sane/releases).
+`packaging/aur/` holds a PKGBUILD and `.SRCINFO` for the AUR that build from
+the release tarball (with `make test` in `check()`).
+
 The package manager pulls in the runtime dependencies. Remove a manual
 installation first (`sudo bash uninstall.sh`); the Debian package takes over
 its calibration profiles. Removing the package keeps the calibration in
