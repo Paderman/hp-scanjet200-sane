@@ -1,0 +1,27 @@
+# Tests on every push and pull request, on x86_64 and arm64.
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build requirements
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential pkg-config libsane-dev libusb-1.0-0-dev \
+            python3-usb python3-numpy python3-pil
+      - name: Build
+        run: make
+      - name: Tests
+        run: make test
+      - name: Debian package
+        run: bash packaging/build-deb.sh

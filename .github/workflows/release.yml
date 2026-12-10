@@ -1,0 +1,80 @@
+# On a version tag (v*): build all packages for x86_64 and arm64 and attach
+# them to the GitHub release of that tag (created as pre-release if missing).
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag, e.g. v0.3.0'
+        required: true
+permissions:
+  contents: write
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  HP200_MAINTAINER: ${{ github.repository_owner }} <noreply@users.noreply.github.com>
+jobs:
+  deb:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.TAG }}'}
+      - name: Version matches tag
+        run: test "v$(cat VERSION)" = "$TAG"
+      - name: Build requirements
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential pkg-config libsane-dev libusb-1.0-0-dev \
+            python3-usb python3-numpy python3-pil
+      - run: make test
+      - run: bash packaging/build-deb.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: 'deb-${{ matrix.runner }}', path: dist/*.deb}
+  rpm:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        image: ['fedora:latest', 'opensuse/tumbleweed']
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.TAG }}'}
+      - name: Build in container
+        run: |
+          mkdir -p out && chmod 777 out
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/out":/out "${{ matrix.image }}" \
+            bash /src/packaging/ci/build-rpm-in-container.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: 'rpm-${{ matrix.runner }}-${{ strategy.job-index }}', path: out/*.rpm}
+  arch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ env.TAG }}'}
+      - name: Build in container
+        run: |
+          mkdir -p out && chmod 777 out
+          docker run --rm -v "$PWD":/src:ro -v "$PWD/out":/out archlinux:latest \
+            bash /src/packaging/ci/build-arch-in-container.sh
+      - uses: actions/upload-artifact@v4
+        with: {name: arch, path: out/*.pkg.tar.zst}
+  publish:
+    needs: [deb, rpm, arch]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: pkgs, merge-multiple: true}
+      - name: Checksums
+        run: cd pkgs && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --prerelease --generate-notes --title "hp200-sane ${TAG#v}"
+          gh release upload "$TAG" pkgs/* --clobber

@@ -234,6 +234,16 @@ class InstallTests(unittest.TestCase):
     b.PROFILE_DIRS=dirs
     if old is None:os.environ.pop('HP200_CALIBRATION_DIR')
     else:os.environ['HP200_CALIBRATION_DIR']=old
+ def test_versions_consistent(self):
+  """VERSION, RPM spec and both PKGBUILDs name the same version."""
+  import re
+  root=Path(__file__).resolve().parents[1]
+  v=(root/'VERSION').read_text().strip()
+  self.assertRegex(v,r'^\d+\.\d+\.\d+$')
+  self.assertIn('\nVersion:        %s\n'%v,(root/'packaging/rpm/hp200-sane.spec').read_text())
+  for f in ('packaging/arch/PKGBUILD','packaging/aur/PKGBUILD'):
+   self.assertIn('\npkgver=%s\n'%v,(root/f).read_text(),f)
+  self.assertIn('pkgver = %s'%v,(root/'packaging/aur/.SRCINFO').read_text())
  def test_language_files(self):
   """Every key used by the scripts exists, all languages have the keys of en.sh."""
   import re
