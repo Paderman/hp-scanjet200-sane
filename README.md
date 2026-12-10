@@ -34,7 +34,13 @@ installing and loading the backend in a container of the distribution.
 | Fedora, openSUSE | `bash packaging/build-rpm.sh` (needs `rpm-build`) | `sudo dnf install ./dist/hp200-sane-*.x86_64.rpm` or `sudo zypper install ...` |
 | Arch, Manjaro | `cd packaging/arch && makepkg -si` | (done by `makepkg -i`) |
 
-Prebuilt packages are attached to the [releases](https://github.com/Paderman/hp-scanjet200-sane/releases).
+Prebuilt packages for x86_64 and arm64 are attached to the [releases](https://github.com/Paderman/hp-scanjet200-sane/releases).
+
+GitHub Actions run `make test` on x86_64 and arm64 for every push. To make a
+release, set `VERSION`, the RPM spec and both PKGBUILDs to the new version
+(a test checks they match), then push a tag `vX.Y.Z`: the release workflow
+builds all packages and attaches them with `SHA256SUMS` to a pre-release.
+Started by hand without a tag it only builds them, as workflow artifacts.
 `packaging/aur/` holds a PKGBUILD and `.SRCINFO` for the AUR that build from
 the release tarball (with `make test` in `check()`).
 
