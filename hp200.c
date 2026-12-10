@@ -21,9 +21,9 @@
 #define PX 2486
 #define PY 3508
 /* Geometry is kept on the HW_DPI (300 dpi) grid and passed to the Python
-   worker together with the requested resolution. 300 and 600 dpi are hardware
-   passes (own captured USB program and calibration each); lower resolutions
-   are downscaled from the 300 dpi pass, as the Windows driver does. */
+   worker together with the requested resolution. 300, 600, 1200 and 2400 dpi
+   are hardware passes (own captured USB program and calibration each); lower
+   resolutions are downscaled from the 300 dpi pass, as the Windows driver does. */
 #define HW_DPI 300
 typedef struct {
  SANE_Option_Descriptor opt[NOPT];
@@ -41,9 +41,12 @@ static SANE_Device device={"usb", "HP", "Scanjet 200 (experimental)", "flatbed s
 static const SANE_Device *devices[]={&device,NULL};
 static const SANE_Device *empty[]={NULL};
 static const SANE_String_Const modes[]={"Color","Gray",NULL};
-/* First element is the list length. 1200/2400 dpi need warm captures (their
-   first captures contain calibration passes) before they may be listed here. */
-static const SANE_Word resolutions[]={6,75,100,150,200,300,600};
+/* First element is the list length. */
+/* 2400 dpi is disabled: the replay of its calibration passes stalls on
+   hardware (see README, "Status and limits"). To enable it, uncomment 2400
+   and raise the count in the first element from 7 to 8; also add 2400 to
+   NATIVE_DPI in driver/sane_bridge.py. */
+static const SANE_Word resolutions[]={7,75,100,150,200,300,600,1200 /* ,2400 */};
 static const SANE_Range xr={0,SANE_FIX(210.0),0}, yr={0,SANE_FIX(297.0),0};
 static int available(void) {
 #ifdef HP200_TEST

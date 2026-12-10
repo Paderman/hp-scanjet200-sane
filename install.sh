@@ -36,6 +36,6 @@ udevadm control --reload-rules
 msg 'Installed. Reconnect the scanner USB, then run scanimage -L as your normal user.' \
  'Installiert. USB-Stecker des Scanners ziehen und wieder einstecken, dann scanimage -L als normaler Benutzer ausführen.' \
  'Nainstalováno. Odpoj a připoj USB skeneru, pak spusť scanimage -L jako běžný uživatel.'
-msg 'Before the first scan create your calibration: sudo bash calibrate.sh (for 600 dpi: sudo bash calibrate.sh 600)' \
- 'Vor dem ersten Scan die Kalibrierung erstellen: sudo bash calibrate.sh (für 600 dpi: sudo bash calibrate.sh 600)' \
- 'Před prvním skenem vytvoř vlastní kalibraci: sudo bash calibrate.sh (a pro 600 dpi: sudo bash calibrate.sh 600)'
+msg 'Before the first scan create your calibration: sudo bash calibrate.sh (and per resolution: calibrate.sh 600|1200)' \
+ 'Vor dem ersten Scan die Kalibrierung erstellen: sudo bash calibrate.sh (und je Auflösung: calibrate.sh 600|1200)' \
+ 'Před prvním skenem vytvoř vlastní kalibraci: sudo bash calibrate.sh (a pro další rozlišení: calibrate.sh 600|1200)'

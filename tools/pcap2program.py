@@ -8,8 +8,18 @@ Output lines (same as hp_300.txt, read by scanjet200.load_program):
   BO blob_offset length                   bulk OUT to EP 0x02 (payload in .bin)
   BI length                               bulk IN from EP 0x81 (only with --bulk-in)
 
-Only submissions ('S' events) are used: they carry the setup packet and the
-OUT payload. Interrupt endpoint polling is dropped. Pure Python, no tshark.
+With --sync (for programs with calibration passes, e.g. 1200/2400 dpi) the
+driver's polling of the status registers 0x100-0x103 is replaced by explicit
+waits, captured idle times become sleeps and bulk IN reads are kept:
+  WAIT register mask value                poll until (reg & mask) == value
+  SLEEP milliseconds                      idle time of the Windows driver
+  BI length                               read and discard (calibration data)
+A wait condition consists of the bits that changed while the Windows driver
+polled, with their final value; before every DRAM read request (CO 4 0x82
+index 0) the data ready condition 0x100 & 0x81 == 0x01 is used.
+
+Submissions ('S' events) carry the setup packet and OUT payload, completions
+('C') the IN data used for --sync. Pure Python, no tshark.
 """
 import argparse
 import struct
@@ -93,6 +103,123 @@ def is_start(e):
     return rtype == 0x40 and req == 4 and value == 0x83 and e['data'] == b'\x0f\xff'
 
 
+STATUS_VALUE = 0x18e          # register read of 0x100..0x1ff (wValue)
+ACK = (0xc0, 12, 0x8e, 32, 1)  # constant acknowledge read between commands
+SLEEP_MIN = 0.02              # captured idle gaps from 20 ms become SLEEP
+SLEEP_MAX = 5.0               # longer gaps are user think time, not driver timing
+
+
+def transfers(events, dev):
+    """Scanner transfers in submission order with IN data and timestamps."""
+    seq, pending = [], {}
+    for e in events:
+        if e['dev'] != dev:
+            continue
+        if e['event'] == 'S':
+            t = None
+            if e['xfer'] == 2:
+                if e['setup'] is None:
+                    raise ValueError('Control submission without setup packet')
+                t = {'kind': 'C', 'setup': struct.unpack('<BBHHH', e['setup']), 'out': e['data']}
+            elif e['xfer'] == 3 and e['ep'] in (0x02, 0x81):
+                t = {'kind': 'BO' if e['ep'] == 0x02 else 'BI', 'out': e['data'], 'length': e['length']}
+            if t is not None:
+                t.update(start=e['time'], end=e['time'], data=None, raw=e)
+                seq.append(t)
+                pending[e['id']] = t
+        elif e['event'] == 'C' and e['id'] in pending:
+            t = pending.pop(e['id'])
+            t['end'], t['data'] = e['time'], e['data']
+    return seq
+
+
+def status_reg(t):
+    """Status register number of a 2-byte status read, else None."""
+    if t['kind'] == 'C':
+        rtype, req, value, index, wlen = t['setup']
+        if rtype == 0xc0 and req == 4 and value == STATUS_VALUE:
+            return 0x100 | (index >> 8)
+    return None
+
+
+def is_ack(t):
+    return t['kind'] == 'C' and t['setup'] == ACK
+
+
+def is_dram_read(t):
+    return t['kind'] == 'C' and t['setup'][:4] == (0x40, 4, 0x82, 0)
+
+
+def convert_sync(path, last_pass=True):
+    """Synchronised program (WAIT/SLEEP/BI) up to the last scan start."""
+    events = list(urbs(path))
+    dev = find_device(events)
+    seq = transfers(events, dev)
+    starts = [i for i, t in enumerate(seq) if t['kind'] == 'C' and is_start(t['raw'])]
+    if not starts:
+        raise ValueError('No scan start found')
+    end = starts[-1] + 1 if last_pass else len(seq)
+    lines, blob = [], bytearray()
+    stats = {'CO': 0, 'CI': 0, 'BO': 0, 'BI': 0, 'BI_bytes': 0, 'WAIT': 0, 'SLEEP_ms': 0}
+    prev_end, i = None, 0
+    last_status = 0x01  # last captured value of 0x100
+    while i < end:
+        t = seq[i]
+        if status_reg(t) is not None or (is_ack(t) and i + 1 < end and status_reg(seq[i+1]) is not None):
+            # A polling block: status reads (and acks) until the next command.
+            j, values = i, {}
+            while j < end and (status_reg(seq[j]) is not None or is_ack(seq[j])):
+                reg = status_reg(seq[j])
+                if reg is not None and seq[j]['setup'][4] == 2 and seq[j]['data']:
+                    values.setdefault(reg, []).append(seq[j]['data'][0])
+                j += 1
+            if 0x100 in values:
+                last_status = values[0x100][-1]
+            if not (j < end and is_dram_read(seq[j])):  # data ready wait is added below
+                for reg, vals in sorted(values.items()):
+                    mask = 0
+                    for v in vals:
+                        mask |= v ^ vals[-1]
+                    if mask:
+                        lines.append('WAIT %d %d %d' % (reg, mask, vals[-1] & mask))
+                        stats['WAIT'] += 1
+            prev_end, i = seq[j-1]['end'], j
+            continue
+        if (stats['CO'] and prev_end is not None and t['start'] - prev_end >= SLEEP_MIN
+                and not is_dram_read(t)):
+            ms = int(round(min(SLEEP_MAX, t['start'] - prev_end) * 1000))
+            lines.append('SLEEP %d' % ms)
+            stats['SLEEP_ms'] += ms
+        if t['kind'] == 'C':
+            rtype, req, value, index, wlen = t['setup']
+            if rtype & 0x80:
+                lines.append('CI %d %d %d %d' % (req, value, index, wlen))
+                stats['CI'] += 1
+            else:
+                if len(t['out']) != wlen:
+                    raise ValueError('Truncated control OUT payload')
+                if is_dram_read(t):
+                    # Data ready (bit 0). Bit 7 stays set during the calibration
+                    # passes of 1200/2400 dpi, so take it from the capture.
+                    lines.append('WAIT %d %d %d' % (0x100, 0x81, (last_status | 0x01) & 0x81))
+                    stats['WAIT'] += 1
+                lines.append('CO %d %d %d %d %d' % (req, value, index, len(blob), wlen))
+                blob += t['out']
+                stats['CO'] += 1
+        elif t['kind'] == 'BO':
+            if len(t['out']) != t['length']:
+                raise ValueError('Truncated bulk OUT payload')
+            lines.append('BO %d %d' % (len(blob), t['length']))
+            blob += t['out']
+            stats['BO'] += 1
+        else:
+            lines.append('BI %d' % t['length'])
+            stats['BI'] += 1
+            stats['BI_bytes'] += t['length']
+        prev_end, i = t['end'], i + 1
+    return lines, bytes(blob), stats, dev
+
+
 def convert(path, bulk_in=False, first_pass=False):
     events = list(urbs(path))
     dev = find_device(events)
@@ -138,9 +265,14 @@ def main():
     p.add_argument('--bulk-in', action='store_true', help='also emit BI lines for image reads')
     p.add_argument('--first-pass', action='store_true',
                    help='stop after the first scan start (0x0f=0xff), like hp_300.txt')
+    p.add_argument('--sync', action='store_true',
+                   help='synchronised program with WAIT/SLEEP/BI up to the last scan start')
     p.add_argument('--force', action='store_true', help='overwrite existing output')
     a = p.parse_args()
-    lines, blob, stats, dev = convert(a.capture, a.bulk_in, a.first_pass)
+    if a.sync:
+        lines, blob, stats, dev = convert_sync(a.capture)
+    else:
+        lines, blob, stats, dev = convert(a.capture, a.bulk_in, a.first_pass)
     txt, binf = Path(a.output + '.txt'), Path(a.output + '.bin')
     if not a.force and (txt.exists() or binf.exists()):
         p.error('output exists, use --force')
@@ -148,6 +280,8 @@ def main():
     binf.write_bytes(blob)
     print('%s: device %d, %d CO, %d CI, %d BO (%d payload bytes), %d bulk-IN reads (%d bytes)'
           % (a.capture, dev, stats['CO'], stats['CI'], stats['BO'], len(blob), stats['BI'], stats['BI_bytes']))
+    if a.sync:
+        print('  %d WAIT, %.1f s SLEEP' % (stats['WAIT'], stats['SLEEP_ms'] / 1000))
 
 
 if __name__ == '__main__':

@@ -41,7 +41,7 @@ class BackendTests(unittest.TestCase):
  def test_gray_and_resolution_constraint(self):
   value=c.create_string_buffer(b'Gray');info=I()
   self.assertEqual(lib.sane_hp200_control_option(self.h,1,1,value,c.byref(info)),0)
-  self.assertEqual(self.setword(2,1200)[0],600)  # snaps to the highest listed
+  self.assertEqual(self.setword(2,5000)[0],1200)  # snaps to the highest listed
   self.setword(2,300)
   self.setword(6,2*65536);p=Params()
   lib.sane_hp200_get_parameters(self.h,c.byref(p))
@@ -62,7 +62,7 @@ class BackendTests(unittest.TestCase):
 
  def test_software_resolutions(self):
   self.setword(5,40*65536);self.setword(6,30*65536)  # 474x354 px at 300 dpi
-  for dpi,size in {75:(119,89),100:(158,118),150:(237,177),200:(316,236),300:(474,354),600:(948,708)}.items():
+  for dpi,size in {75:(119,89),100:(158,118),150:(237,177),200:(316,236),300:(474,354),600:(948,708),1200:(1896,1416)}.items():
    self.assertEqual(self.setword(2,dpi),(dpi,4))  # exact, RELOAD_PARAMS only
    p=Params();lib.sane_hp200_get_parameters(self.h,c.byref(p))
    self.assertEqual((p.width,p.lines,p.bpl),size+(size[0]*3,))
@@ -72,9 +72,10 @@ class BackendTests(unittest.TestCase):
    data=bytearray();buf=c.create_string_buffer(4096);n=I()
    while lib.sane_hp200_read(self.h,buf,len(buf),c.byref(n))==0:data.extend(buf.raw[:n.value])
    self.assertEqual(len(data),p.bpl*p.lines)
-  # Unlisted values snap to the nearest listed resolution, never above 600.
+  # Unlisted values snap to the nearest listed resolution, never above 1200.
   self.assertEqual(self.setword(2,120),(100,5))
-  self.assertEqual(self.setword(2,1200),(600,5))
+  self.assertEqual(self.setword(2,1000),(1200,5))
+  self.assertEqual(self.setword(2,9600),(1200,5))
 
 class BridgeScalingTests(unittest.TestCase):
  def test_downscale_matches_backend_size(self):
@@ -88,7 +89,7 @@ class BridgeScalingTests(unittest.TestCase):
    self.assertEqual((int(out[0,0,0]),int(out[-1,-1,2])),(10,200))
    self.assertEqual(b.downscale(img[:,:,0],w,h).shape,(h,w))
   self.assertEqual(b.out_size(1,75),1)
-  self.assertEqual([b.hardware_dpi(d) for d in (75,150,300,600)],[300,300,300,600])
+  self.assertEqual([b.hardware_dpi(d) for d in (75,150,300,600,1200)],[300,300,300,600,1200])
   self.assertEqual(b.out_size(474,600),948)
 
 class DriverTests(unittest.TestCase):
@@ -105,7 +106,33 @@ class DriverTests(unittest.TestCase):
    self.assertEqual(ops[-1][0],'CO')  # ends with the scan start write
    _,_,_,off,n=ops[-1][1];self.assertEqual(bytes(blob[off:off+n]),b'\x0f\xff')
   self.assertEqual((m.width(600),m.page_rows(600),m.visible(600)),(5160,7016,4972))
-  with self.assertRaises(ValueError):m.load_program(10,dpi=1200)
+  self.assertEqual((m.width(2400),m.page_rows(2400),m.visible(2400)),(20640,28064,19888))
+  for dpi in m.HW_DPIS:self.assertLessEqual(m.X_OFFSET[dpi]+m.visible(dpi),m.width(dpi))
+  with self.assertRaises(ValueError):m.load_program(10,dpi=4800)
+ def test_calibration_passes_kept(self):
+  """1200/2400: only the last (image) pass is patched; calibration passes
+  keep their own line counts and every DRAM read waits for data ready."""
+  m=self.m
+  for dpi in (1200,2400):
+   ops,blob=m.load_program(500,dpi=dpi);lincnt=[];regs={}
+   for i,(kind,nums) in enumerate(ops):
+    if kind=='CO' and nums[:2]==[4,0x83]:
+     off,n=nums[-2:]
+     for j in range(off,off+n-1,2):regs[blob[j]]=blob[j+1]
+     if bytes(blob[off:off+n])==b'\x0f\xff':lincnt.append((regs[0x25]<<16)|(regs[0x26]<<8)|regs[0x27])
+    if kind=='CO' and nums[:3]==[4,0x82,0]:k,w=ops[i-1];self.assertEqual((k,w[:2]),('WAIT',[0x100,0x81]));self.assertTrue(w[2]&1)
+   self.assertGreater(len(lincnt),5);self.assertEqual(lincnt[-1],1500)
+   self.assertTrue(all(v<300 for v in lincnt[:-1]),lincnt)
+   self.assertTrue(any(k=='BI' for k,_ in ops) and any(k=='SLEEP' for k,_ in ops))
+ def test_replay_wait_and_read(self):
+  m=self.m
+  sc=m.Scanner.__new__(m.Scanner)
+  vals=iter([0x80,0x82,0x01]);sc.reg=lambda a:next(vals)
+  self.assertEqual(sc.wait_reg(0x100,0x81,0x01),0x01)
+  vals2=iter([0x80]*1000);sc.reg=lambda a:next(vals2)
+  with self.assertRaises(RuntimeError):sc.wait_reg(0x100,0x81,0x01,timeout=0)
+  sizes=[];sc.bi=lambda n,t:(sizes.append(n),b'x'*min(n,384))[1]
+  self.assertEqual(len(sc.read_block(512)),384);self.assertEqual(sizes,[512])
  def test_lines_register_patched(self):
   m=self.m
   for dpi in m.HW_DPIS:
@@ -115,7 +142,7 @@ class DriverTests(unittest.TestCase):
      off,n=nums[-2:]
      for i in range(off,off+n-1,2):regs[blob[i]]=blob[i+1]
    self.assertEqual((regs[0x25]<<16)|(regs[0x26]<<8)|regs[0x27],1234*3)
-   self.assertEqual((regs[0x3d]<<16)|(regs[0x3e]<<8)|regs[0x3f],m.FEED[dpi])
+   if m.FEED[dpi] is not None:self.assertEqual((regs[0x3d]<<16)|(regs[0x3e]<<8)|regs[0x3f],m.FEED[dpi])
  def test_decode_strips_and_crop(self):
   import numpy as np, tempfile, os
   m=self.m;rows=m.STRIP+40;w=m.width(600)

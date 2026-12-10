@@ -12,16 +12,18 @@ import tempfile
 import traceback
 import numpy as np
 from PIL import Image
-from scanjet200 import Scanner, decode, load_profile, calibration_path, PAGE_ROWS, VISIBLE
+from scanjet200 import Scanner, decode, decode_strips, load_profile, calibration_path, PAGE_ROWS, VISIBLE
 
 # hp200.c always passes the rectangle in 300 dpi pixels (HW_DPI grid) plus the
-# requested resolution. 300 and 600 dpi are hardware passes, each with its own
-# captured USB program (data/hp_<dpi>.*) and calibration-<dpi>.npz; the Windows
-# driver does the same. Lower resolutions downscale the 300 dpi pass, exactly
-# like the Windows driver. 1200/2400 dpi need warm captures before they may be
-# added (their captures contain calibration passes that cannot be replayed).
+# requested resolution. 300, 600, 1200 and 2400 dpi are hardware passes, each
+# with its own captured USB program (data/hp_<dpi>.*) and calibration-<dpi>.npz.
+# Lower resolutions downscale the 300 dpi pass, exactly like the Windows driver.
 HW_DPI = 300
-SUPPORTED_DPI = (75, 100, 150, 200, 300, 600)
+# 2400 dpi is disabled: the replay of its calibration passes stalls on
+# hardware (see README). To enable it, add 2400 here and in the resolution
+# list of hp200.c.
+NATIVE_DPI = (300, 600, 1200)  # , 2400
+SUPPORTED_DPI = (75, 100, 150, 200) + NATIVE_DPI
 # Pillow >= 9.1 has Image.Resampling; Ubuntu 18.04 (Pillow 5.1) has Image.LANCZOS.
 LANCZOS = getattr(Image, 'Resampling', Image).LANCZOS
 
@@ -40,7 +42,12 @@ def downscale(image, width, height):
 
 def hardware_dpi(dpi):
     """Hardware pass used for a requested resolution."""
-    return 600 if dpi == 600 else HW_DPI
+    return dpi if dpi in NATIVE_DPI else HW_DPI
+
+
+def to_gray(image):
+    rgb = image.astype(np.uint32)
+    return ((77*rgb[..., 0]+150*rgb[..., 1]+29*rgb[..., 2]) >> 8).astype(np.uint8)
 
 
 def interrupted(signum, frame):
@@ -78,20 +85,31 @@ def main():
                 raw = Path(tmp)/'frame.raw'
                 rows = (y + height) * k
                 scanner.capture(rows, raw, dpi=hw)
-                image = decode(raw, rows, profile, hw, crop=(y*k, rows, x*k, (x+width)*k))
-                if gray:
-                    rgb = image.astype(np.uint32)
-                    image = ((77*rgb[:,:,0]+150*rgb[:,:,1]+29*rgb[:,:,2]) >> 8).astype(np.uint8)
+                crop = (y*k, rows, x*k, (x+width)*k)
                 out_w, out_h = out_size(width, dpi), out_size(height, dpi)
-                if dpi != hw:
-                    image = downscale(image, out_w, out_h)
-                if image.shape[:2] != (out_h, out_w):
-                    raise RuntimeError('Unexpected output size %r' % (image.shape,))
                 output = sys.stdout.buffer
+                if dpi != hw:
+                    # Software resolutions: small 300 dpi image, downscale at once.
+                    image = decode(raw, rows, profile, hw, crop=crop)
+                    if gray:
+                        image = to_gray(image)
+                    image = downscale(image, out_w, out_h)
+                    strips = [image]
+                else:
+                    # Native resolutions: stream strips, a 2400 dpi page is GBs.
+                    strips = decode_strips(raw, rows, profile, hw, crop=crop)
+                    if gray:
+                        strips = (to_gray(s) for s in strips)
                 output.write(struct.pack('<4sIII', b'SJ20', out_w, out_h, 1 if gray else 3))
                 output.flush()
-                for row in image:
-                    output.write(row.tobytes())
+                sent = 0
+                for strip in strips:
+                    if strip.shape[1] != out_w:
+                        raise RuntimeError('Unexpected output width %r' % (strip.shape,))
+                    output.write(np.ascontiguousarray(strip).tobytes())
+                    sent += strip.shape[0]
+                if sent != out_h:
+                    raise RuntimeError('Unexpected output height %d, expected %d' % (sent, out_h))
                 output.flush()
         finally:
             scanner.close()

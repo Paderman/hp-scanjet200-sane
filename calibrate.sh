@@ -2,7 +2,7 @@
 set -euo pipefail
 . "$(dirname -- "$0")/lang.sh"
 dpi=${1:-300}
-[[ $dpi == 300 || $dpi == 600 ]] || { msg 'Usage: sudo bash calibrate.sh [300|600]' 'Aufruf: sudo bash calibrate.sh [300|600]' 'Použití: sudo bash calibrate.sh [300|600]'; exit 1; }
+[[ $dpi =~ ^(300|600|1200|2400)$ ]] || { msg 'Usage: sudo bash calibrate.sh [300|600|1200|2400]' 'Aufruf: sudo bash calibrate.sh [300|600|1200|2400]' 'Použití: sudo bash calibrate.sh [300|600|1200|2400]'; exit 1; }
 if [[ $EUID -ne 0 ]]; then msg "Run: sudo bash calibrate.sh $dpi" "Bitte so starten: sudo bash calibrate.sh $dpi" "Spusť: sudo bash calibrate.sh $dpi"; exit 1; fi
 script=/usr/local/share/hp200-sane/scanjet200.py
 [[ -f $script ]] || { msg 'Install the backend first.' 'Bitte zuerst das Backend installieren.' 'Nejprve nainstaluj backend.'; exit 1; }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Experimental Linux port of kropochev/scanjet200 (MIT), Python >=3.6.
-Only HP 03f0:1c05, hardware passes 300 and 600 dpi (captured programs
-data/hp_<dpi>.txt/.bin). Not a SANE backend.
+Only HP 03f0:1c05, hardware passes 300, 600, 1200 and 2400 dpi (captured
+programs data/hp_<dpi>.txt/.bin). Not a SANE backend.
 """
 import argparse
 import json
@@ -18,18 +18,20 @@ DATA = Path(__file__).resolve().parent / 'data'
 LOG = logging.getLogger('scanjet200')
 # Values at 300 dpi; other hardware resolutions scale linearly (see width()).
 WIDTH, PAGE_ROWS, CHUNK, VISIBLE = 2580, 3508, 196080, 2486
-HW_DPIS = (300, 600)
+HW_DPIS = (300, 600, 1200, 2400)
 # Register 0x3d: feed to the scan start (about 0.024 mm per step). Measured on
 # hardware with tools/make_testchart.py so that the image starts at the paper
 # top edge (line A at 12.00 / 11.98 mm). The Windows driver writes 503 / 449,
 # the original port used 543 for 300 dpi (1.5 mm of the page were cut off).
-# None keeps the captured value.
-FEED = {300: 464, 600: 405}
+# 1200/2400: 472 (captured 512). One step is 1/1200 inch at all resolutions.
+# None would keep the captured value.
+FEED = {300: 464, 600: 405, 1200: 472, 2400: 472}
 # First used sensor column (after mirroring) so the image starts at the paper
 # left edge; measured with the test chart (line B 1.71 / 1.79 mm too far right).
 # The sensor line has spare columns: width() - visible() = 94 px at 300 dpi.
-X_OFFSET = {300: 20, 600: 42}
-STRIP = 256  # rows decoded at once, bounds memory use at 600 dpi
+# 1200: measured (line B at 11.94 mm with 85); 2400: still to be checked.
+X_OFFSET = {300: 20, 600: 42, 1200: 82, 2400: 164}
+STRIP = 256  # rows decoded at once, bounds memory use at high resolutions
 
 
 def check_dpi(dpi):
@@ -53,34 +55,43 @@ def visible(dpi=300):
     return VISIBLE * check_dpi(dpi) // 300
 
 
+OP_SIZES = {'CO': 5, 'CI': 4, 'BO': 2, 'BI': 1, 'WAIT': 3, 'SLEEP': 1}
+
+
 def load_program(rows, lamp_off=False, dpi=300):
+    """Captured program up to and including the scan start of the image pass.
+
+    Programs of 1200/2400 dpi contain the Windows driver's calibration passes
+    (each with its own start write); the image pass is the last start. Its
+    line count (0x25) and feed (0x3d) writes are patched.
+    """
     check_dpi(dpi)
     blob = bytearray((DATA / ('hp_%d.bin' % dpi)).read_bytes())
-    ops, start, line_index, feed_index = [], None, None, None
+    ops, line_index, feed_index, starts = [], None, None, []
     for line in (DATA / ('hp_%d.txt' % dpi)).read_text().splitlines():
         fields = line.split()
         if not fields:
             continue
         kind, nums = fields[0], [int(x) for x in fields[1:]]
-        sizes = {'CO': 5, 'CI': 4, 'BO': 2, 'BI': 1}
-        if kind not in sizes or len(nums) != sizes[kind]:
+        if kind not in OP_SIZES or len(nums) != OP_SIZES[kind]:
             raise ValueError('Invalid captured operation: ' + line)
         if kind in ('CO', 'BO'):
             offset, length = nums[-2:]
             if min(offset, length) < 0 or offset + length > len(blob):
                 raise ValueError('Captured payload out of bounds')
-        if kind == 'CO' and nums[0:2] == [4, 0x83] and start is None:
+        if kind == 'CO' and nums[0:2] == [4, 0x83]:
             off, length = nums[-2:]
             for i in range(off, off + length - 1, 2):
                 if blob[i] == 0x25:
                     line_index = len(ops)
                 if blob[i] == 0x3d:
                     feed_index = len(ops)
-                if length == 2 and blob[i:i+2] == b'\x0f\xff':
-                    start = len(ops)
+            if length == 2 and blob[off:off+2] == b'\x0f\xff':
+                starts.append((len(ops), line_index, feed_index))
         ops.append((kind, nums))
-    if start is None or line_index is None or feed_index is None:
+    if not starts or starts[-1][1] is None or starts[-1][2] is None:
         raise ValueError('Missing captured start/geometry writes')
+    start, line_index, feed_index = starts[-1]
     patches = [(line_index, 0x25, rows * 3)]
     if FEED[dpi] is not None:
         patches.append((feed_index, 0x3d, FEED[dpi]))
@@ -213,10 +224,32 @@ class Scanner:
                 off, length = nums
                 self.bo(blob[off:off+length])
             elif kind == 'BI':
-                try:
-                    self.bi(nums[0], 2000)
-                except self.core.USBError as e:
-                    LOG.debug('Ignored captured drain: %s', e)
+                # Calibration data of the Windows driver: read completely, discard.
+                self.read_block(nums[0])
+            elif kind == 'WAIT':
+                self.wait_reg(*nums)
+            elif kind == 'SLEEP':
+                time.sleep(nums[0] / 1000)
+
+    def read_block(self, size, timeout=30000):
+        """One bulk transfer like the Windows driver; a short last packet ends it.
+
+        Split requests lose the short tail packet of a calibration block, so
+        the whole block is requested at once.
+        """
+        return self.bi(size, timeout)
+
+    def wait_reg(self, address, mask, value, timeout=60):
+        """Poll a status register until (reg & mask) == value."""
+        deadline = time.monotonic() + timeout
+        while True:
+            current = self.reg(address)
+            if current & mask == value:
+                return current
+            if time.monotonic() > deadline:
+                raise RuntimeError('Timeout waiting for register 0x%03x & 0x%02x == 0x%02x (is 0x%02x)'
+                                   % (address, mask, value, current))
+            time.sleep(.005)
 
     def wait_data(self):
         deadline = time.monotonic() + 15
@@ -237,6 +270,10 @@ class Scanner:
         return False
 
     def park(self):
+        status = self.reg(0x101)
+        if status & 8 and not status & 1:
+            # Already home: driving back would push the carriage past the sensor.
+            return
         for _ in range(2):
             self.wr(0x0a, 0x40)
             self.wr(0x01, 0xc0)
@@ -334,7 +371,8 @@ def make_profile(dark_raw, white_raw, dark_rows, white_rows, path, dpi=300):
     if np.mean((white-dark)[o:o+v] < 2048) > .01:
         raise ValueError('White paper does not cover sensor or insufficient signal')
     saturated = np.mean(white[o:o+v] >= 65000, axis=0)
-    LOG.warning('White reference near clipping R/G/B: %s; clipped detail cannot be restored', saturated)
+    if saturated.max() > 0:
+        LOG.warning('White reference near clipping R/G/B: %s; clipped detail cannot be restored', saturated)
     with open(str(path), 'wb') as sink:
         np.savez_compressed(sink, white=white.astype(np.float32),
                             dark=dark.astype(np.float32), dpi=np.array(dpi))
@@ -343,10 +381,17 @@ def make_profile(dark_raw, white_raw, dark_rows, white_rows, path, dpi=300):
 def decode(raw, rows, calibration=None, dpi=300, crop=None):
     """Decode a raw frame to sRGB uint8 (rows, visible, 3).
 
-    crop=(y0, y1, x0, x1) in hardware pixels returns only that part; rows are
-    processed in strips so 600 dpi frames do not need several GB of memory.
+    crop=(y0, y1, x0, x1) in hardware pixels returns only that part.
     Column 0 of the result is sensor column X_OFFSET[dpi] (paper left edge).
     """
+    import numpy as np
+    strips = list(decode_strips(raw, rows, calibration, dpi, crop))
+    return np.concatenate(strips) if len(strips) > 1 else strips[0]
+
+
+def decode_strips(raw, rows, calibration=None, dpi=300, crop=None):
+    """Like decode(), but yields the result in strips of at most STRIP rows,
+    so a 2400 dpi page never has to be held in memory as a whole."""
     import numpy as np
     v, o = visible(dpi), X_OFFSET[dpi]
     y0, y1, x0, x1 = crop if crop is not None else (0, rows, 0, v)
@@ -361,14 +406,12 @@ def decode(raw, rows, calibration=None, dpi=300, crop=None):
         sample = rgb_rows(planes[::max(1, rows//100)], 0, None)[:, o:o+v].astype(np.float32)
         low, high = np.percentile(sample, [2, 98])
         offset, denom = low, max(1, high - low)  # float64 like the original decoder
-    out = np.empty((y1 - y0, x1 - x0, 3), np.uint8)
     for r in range(y0, y1, STRIP):
         e = min(y1, r + STRIP)
         linear = np.clip((rgb_rows(planes, r, e)[:, o+x0:o+x1].astype(np.float32) - offset) / denom, 0, 1)
         encoded = np.where(linear <= .0031308, linear * 12.92,
                            1.055 * np.power(linear, 1/2.4) - .055)
-        out[r-y0:e-y0] = np.rint(encoded * 255).clip(0, 255)
-    return out
+        yield np.rint(encoded * 255).clip(0, 255).astype(np.uint8)
 
 
 def main():
@@ -432,7 +475,10 @@ def main():
             print('Calibration: clean WHITE A4 must cover glass, lid closed.', flush=True)
             with tempfile.TemporaryDirectory(prefix='scanjet-cal-', dir=str(profile.parent)) as tmp:
                 dark_raw, white_raw = Path(tmp)/'dark.raw', Path(tmp)/'white.raw'
-                dark_rows, white_rows = round(page_rows(dpi)*20/297), round(page_rows(dpi)*60/297)
+                # Fewer millimetres at high resolutions keep the raw data small.
+                dark_mm, white_mm = (20, 60) if dpi <= 600 else (10, 30 * 600 // dpi + 10)
+                dark_rows = round(page_rows(dpi)*dark_mm/297)
+                white_rows = round(page_rows(dpi)*white_mm/297)
                 dev.capture(dark_rows, dark_raw, lamp_off=True, dpi=dpi)
                 dev.capture(white_rows, white_raw, dpi=dpi)
                 make_profile(dark_raw, white_raw, dark_rows, white_rows, profile, dpi)
