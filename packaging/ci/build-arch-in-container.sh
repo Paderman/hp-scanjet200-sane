@@ -9,5 +9,5 @@ cp -a /src /home/builder/src
 chown -R builder /home/builder/src
 cd /home/builder/src/packaging/arch
 su builder -c 'makepkg -f --nodeps' >/dev/null
-cp hp200-sane-*-x86_64.pkg.tar.zst /out/
+cp hp200-sane-[0-9]*-x86_64.pkg.tar.zst /out/   # without the -debug package
 ls /out
