@@ -1,5 +1,7 @@
 # On a version tag (v*): build all packages for x86_64 and arm64 and attach
 # them to the GitHub release of that tag (created as pre-release if missing).
+# Started by hand without a tag, it is a dry run: the packages are built from
+# the chosen branch and kept as workflow artifacts, nothing is published.
 name: Release
 on:
   push:
@@ -7,12 +9,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag, e.g. v0.3.0'
-        required: true
+        description: 'Existing tag to publish (empty: dry run from the branch)'
+        required: false
+        default: ''
 permissions:
   contents: write
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
+  TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
   HP200_MAINTAINER: ${{ github.repository_owner }} <noreply@users.noreply.github.com>
 jobs:
   deb:
@@ -22,8 +25,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-        with: {ref: '${{ env.TAG }}'}
+        with: {ref: '${{ env.TAG || github.ref }}'}
       - name: Version matches tag
+        if: env.TAG != ''
         run: test "v$(cat VERSION)" = "$TAG"
       - name: Build requirements
         run: |
@@ -42,7 +46,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-        with: {ref: '${{ env.TAG }}'}
+        with: {ref: '${{ env.TAG || github.ref }}'}
       - name: Build in container
         run: |
           mkdir -p out && chmod 777 out
@@ -54,7 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with: {ref: '${{ env.TAG }}'}
+        with: {ref: '${{ env.TAG || github.ref }}'}
       - name: Build in container
         run: |
           mkdir -p out && chmod 777 out
@@ -63,6 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: arch, path: out/*.pkg.tar.zst}
   publish:
+    if: github.event_name == 'push' || inputs.tag != ''
     needs: [deb, rpm, arch]
     runs-on: ubuntu-24.04
     steps:
