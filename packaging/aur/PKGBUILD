@@ -1,3 +1,4 @@
+# Maintainer: PadMan <2105445+Paderman at users dot noreply dot github dot com>
 # PKGBUILD for the AUR: builds from the GitHub release tarball.
 # For a build from the local working tree see packaging/arch/PKGBUILD.
 pkgname=hp200-sane
