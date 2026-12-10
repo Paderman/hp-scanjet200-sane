@@ -131,7 +131,8 @@ static SANE_Status read_bytes(Session*s,unsigned char*buf,int max,int*got){
  struct pollfd p={s->fd,POLLIN,0};int r=poll(&p,1,100);
  if(r<0){if(errno==EINTR)continue;return SANE_STATUS_IO_ERROR;}if(!r)continue;
  ssize_t n=read(s->fd,buf,(size_t)max);if(n<0){if(errno==EINTR)continue;return SANE_STATUS_IO_ERROR;}
- if(n==0)return SANE_STATUS_EOF;
+ /* A cancel kills the worker, which ends the pipe: report that as a cancel. */
+ if(n==0)return s->cancelled?SANE_STATUS_CANCELLED:SANE_STATUS_EOF;
  *got=(int)n;return SANE_STATUS_GOOD;}
 }
 SANE_Status sane_hp200_start(SANE_Handle h){
