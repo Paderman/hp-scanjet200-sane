@@ -193,4 +193,91 @@ class BridgeEndToEndTests(unittest.TestCase):
   calls,size=self.run_bridge([10,20,100,50,'Gray',150])
   self.assertEqual(calls,[(70,300)]);self.assertEqual(size,(50,25,1))
 
+class InstallTests(unittest.TestCase):
+ """make install into a DESTDIR; menu entry, polkit rule and calibration tools."""
+ def test_install_tree(self):
+  import subprocess,tempfile,os
+  root=Path(__file__).resolve().parents[1]
+  with tempfile.TemporaryDirectory() as d:
+   subprocess.run(['make','-s','-C',str(root),'install','PREFIX=/usr','DESTDIR='+d,
+     'UDEVDIR=/usr/lib/udev/rules.d','SANE_LIBDIR=/usr/lib/sane'],check=True,capture_output=True)
+   try:
+    t=Path(d)
+    for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui','usr/share/applications/hp200-calibrate.desktop',
+              'usr/share/polkit-1/actions/io.github.hp200sane.calibrate.policy','usr/share/hp200-sane/sane_bridge.py',
+              'usr/share/hp200-sane/lang.sh','usr/share/hp200-sane/data/hp_1200.txt','usr/lib/sane/libsane-hp200.so.1',
+              'etc/sane.d/dll.d/hp200','usr/lib/udev/rules.d/70-hp200-sane.rules'):
+     self.assertTrue((t/f).exists(),f)
+    self.assertTrue((t/'var/lib/hp200-sane').is_dir())
+    for f in t.rglob('*'):
+     if f.is_file() and f.suffix not in ('.bin','.1'):
+      self.assertNotRegex(f.read_text(errors='replace'),r'@[A-Z]+@',str(f))
+    for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui'):
+     subprocess.run(['bash','-n',str(t/f)],check=True)
+     self.assertTrue(os.access(str(t/f),os.X_OK))
+    self.assertIn('exec.path">/usr/bin/hp200-calibrate<',(t/'usr/share/polkit-1/actions/io.github.hp200sane.calibrate.policy').read_text())
+    self.assertIn('Exec=/usr/bin/hp200-calibrate-gui',(t/'usr/share/applications/hp200-calibrate.desktop').read_text())
+   finally:
+    subprocess.run(['make','-s','-C',str(root),'clean'],check=True)
+ def test_find_profile(self):
+  import sys,os,tempfile
+  sys.path.insert(0,str(Path('driver').resolve()))
+  import sane_bridge as b
+  with tempfile.TemporaryDirectory() as d:
+   (Path(d)/'calibration-600.npz').write_bytes(b'x')
+   old=os.environ.get('HP200_CALIBRATION_DIR');os.environ['HP200_CALIBRATION_DIR']=d
+   dirs=b.PROFILE_DIRS;b.PROFILE_DIRS=()  # ignore profiles installed on this computer
+   try:
+    self.assertEqual(b.find_profile(600),Path(d)/'calibration-600.npz')
+    with self.assertRaises(RuntimeError):b.find_profile(1200)
+   finally:
+    b.PROFILE_DIRS=dirs
+    if old is None:os.environ.pop('HP200_CALIBRATION_DIR')
+    else:os.environ['HP200_CALIBRATION_DIR']=old
+ def test_language_files(self):
+  """Every key used by the scripts exists, all languages have the keys of en.sh."""
+  import re
+  root=Path(__file__).resolve().parents[1]
+  keys=lambda f:set(re.findall(r'^T\[(\w+)\]=',f.read_text(),re.M))
+  en=keys(root/'lang/en.sh')
+  for f in (root/'lang').glob('*.sh'):
+   self.assertEqual(keys(f),en,f.name)
+  used=set()
+  for f in ['install.sh','uninstall.sh','calibrate.sh','scripts/hp200-calibrate.in','scripts/hp200-calibrate-gui.in']:
+   text=(root/f).read_text()
+   used|=set(re.findall(r'\bmsg (\w+)',text))
+   for prefix in re.findall(r'\bmsg "(\w+_)\$',text):  # e.g. msg "choice_$i"
+    used|={k for k in en if k.startswith(prefix)}
+  self.assertEqual(used-en,set())
+  self.assertEqual(en-used,set(),'unused texts')
+ def run_gui(self,desktop,args):
+  """hp200-calibrate-gui with fake dialog tools, pkexec and hp200-calibrate."""
+  import subprocess,tempfile,os
+  root=Path(__file__).resolve().parents[1]
+  d=Path(tempfile.mkdtemp());log=d/'log'
+  fake={'pkexec':'exec "$@"',
+   'hp200-calibrate':'echo "ARGS $*" >> %s; for i in 0 1; do echo "PROGRESS $i 2 600"; done; echo "PROGRESS 2 2"; echo Kalibrierung installiert'%log,
+   'zenity':'echo "zenity $*" >> %s; case "$*" in *--forms*) echo "600 dpi";; *--progress*) cat >> %s;; esac'%(log,log),
+   'kdialog':'for a; do case $a in --*) case $a in --title|--msgbox|--error|--combobox|--default|--yesno|--yes-label|--no-label|--progressbar);; *) exit 254;; esac;; esac; done; echo "kdialog $*" >> %s; case "$*" in *--combobox*) echo "1200 dpi";; *--progressbar*) echo "org.kde.kdialog-1 /ProgressDialog";; esac'%log,
+   'qdbus6':'echo "qdbus $*" >> %s'%log}
+  for name,body in fake.items():
+   (d/name).write_text('#!/bin/bash\n'+body+'\n');(d/name).chmod(0o755)
+  gui=(root/'scripts/hp200-calibrate-gui.in').read_text().replace('@DATADIR@',str(root)).replace('@BINDIR@',str(d))
+  (d/'gui').write_text(gui)
+  env=dict(os.environ,PATH=str(d)+':/usr/bin:/bin',XDG_CURRENT_DESKTOP=desktop,HP200_LANG='de')
+  r=subprocess.run(['bash',str(d/'gui')]+args,env=env,capture_output=True,text=True,timeout=30)
+  return r.returncode,log.read_text()
+ def test_gui_zenity(self):
+  rc,log=self.run_gui('GNOME',[])
+  self.assertEqual(rc,0,log)
+  self.assertIn('ARGS --yes --progress --lang=de 600',log)
+  self.assertIn('zenity --info',log);self.assertIn('Kalibrierung installiert',log)
+  self.assertIn('# Kalibrierung für 600 dpi läuft',log);self.assertIn('\n100\n',log)
+ def test_gui_kdialog_preselected(self):
+  rc,log=self.run_gui('KDE',['1200'])
+  self.assertEqual(rc,0,log)
+  self.assertIn('ARGS --yes --progress --lang=de 1200',log)
+  self.assertNotIn('--combobox',log);self.assertIn('kdialog --title HP Scanjet 200 kalibrieren --msgbox',log)
+  self.assertIn('qdbus org.kde.kdialog-1 /ProgressDialog close',log)
+
 if __name__=='__main__':unittest.main()

@@ -57,6 +57,23 @@ def interrupted(signum, frame):
     raise KeyboardInterrupt
 
 
+# Calibration profiles: written by hp200-calibrate to /var/lib/hp200-sane;
+# installations before that kept them next to this script.
+PROFILE_DIRS = ('/var/lib/hp200-sane', str(Path(__file__).resolve().parent))
+
+
+def find_profile(hw):
+    dirs = PROFILE_DIRS
+    if os.environ.get('HP200_CALIBRATION_DIR'):
+        dirs = (os.environ['HP200_CALIBRATION_DIR'],) + dirs
+    for directory in dirs:
+        profile = calibration_path(directory, hw)
+        if profile.exists():
+            return profile
+    raise RuntimeError('No calibration for %d dpi: run "sudo hp200-calibrate %d" or the '
+                       'menu entry "Calibrate HP Scanjet 200" first' % (hw, hw))
+
+
 def main():
     x, y, width, height = [int(v) for v in sys.argv[1:5]]
     gray = sys.argv[5] == 'Gray'
@@ -68,9 +85,7 @@ def main():
         raise ValueError('Invalid scan rectangle')
     hw = hardware_dpi(dpi)
     k = hw // HW_DPI  # 300 dpi grid -> hardware pixels
-    profile = calibration_path(Path(__file__).parent, hw)
-    if not profile.exists():
-        raise RuntimeError('Missing %s: run "sudo bash calibrate.sh %d" first' % (profile.name, hw))
+    profile = find_profile(hw)
     load_profile(profile, hw)  # validate before moving the head
     signal.signal(signal.SIGINT, interrupted)
     # Local lock prevents another XSane session starting while cancellation parks.

@@ -17,6 +17,9 @@
 #ifndef HP200_BRIDGE
 #define HP200_BRIDGE "/usr/local/share/hp200-sane/sane_bridge.py"
 #endif
+#ifndef HP200_PYTHON
+#define HP200_PYTHON "/usr/bin/python3"
+#endif
 #define NOPT 7
 #define PX 2486
 #define PY 3508
@@ -145,7 +148,7 @@ SANE_Status sane_hp200_start(SANE_Handle h){
  s->cancelled=0;s->eof=0;s->active=1;
  pid_t pid=fork();if(pid<0){close(pipefd[0]);close(pipefd[1]);s->active=0;return SANE_STATUS_IO_ERROR;}
  if(pid==0){close(pipefd[0]);if(dup2(pipefd[1],STDOUT_FILENO)<0)_exit(127);close(pipefd[1]);
-  execl("/usr/bin/python3","python3",HP200_BRIDGE,x,y,w,height,s->mode,dpi,(char*)NULL);_exit(127);}
+  execl(HP200_PYTHON,"python3",HP200_BRIDGE,x,y,w,height,s->mode,dpi,(char*)NULL);_exit(127);}
  s->pid=pid;s->fd=pipefd[0];close(pipefd[1]);
  unsigned char header[16];int have=0;
  while(have<16){int n;SANE_Status rc=read_bytes(s,header+have,16-have,&n);if(rc!=SANE_STATUS_GOOD){s->active=0;return rc==SANE_STATUS_EOF?SANE_STATUS_IO_ERROR:rc;}have+=n;}

@@ -24,15 +24,32 @@ This is an independent experimental project, not an official HP or SANE release.
 ## Installation
 
 Unpack or clone this repository and open a terminal in its root directory.
+Debian, Ubuntu, Kubuntu, Mint:
 
 ```bash
 sudo apt update
-sudo apt install build-essential libsane-dev libusb-1.0-0-dev sane-utils xsane python3-usb python3-numpy python3-pil
+sudo apt install build-essential pkg-config libsane-dev libusb-1.0-0-dev sane-utils python3-usb python3-numpy python3-pil
 sudo bash install.sh
 ```
 
-The scripts print German or Czech messages when `LANG` is `de_*` or `cs_*`,
-otherwise English; `HP200_LANG=de|cs|en` overrides this.
+Other distributions need the same parts (C compiler, pkg-config, SANE and
+libusb development files, Python 3 with pyusb, NumPy and Pillow), e.g. Fedora:
+`gcc make pkgconf sane-backends-devel libusb1-devel python3-pyusb python3-numpy
+python3-pillow`; Arch: `base-devel sane libusb python-pyusb python-numpy
+python-pillow`. `install.sh` also updates an existing installation and keeps
+the calibration. `sudo bash uninstall.sh` removes it again (`--purge` also
+removes the calibration).
+
+`install.sh` runs `make` and `make install` with `PREFIX=/usr/local`.
+Packages use `make install` directly, e.g. `make PREFIX=/usr && make install
+PREFIX=/usr DESTDIR=pkg UDEVDIR=/usr/lib/udev/rules.d`. The SANE backend goes
+to the directory reported by `pkg-config sane-backends` (override with
+`SANE_LIBDIR=`), the polkit rule to `/usr/share/polkit-1/actions`.
+
+The scripts and the calibration dialog speak English, German and Czech,
+chosen from `LANG` (`HP200_LANG=de|cs|en` overrides it). The texts are in
+`lang/<code>.sh`; a new language only needs a copy of `lang/en.sh` with
+translated texts (the tests check that every language has all keys).
 
 Reconnect the scanner and check detection as your normal desktop user:
 
@@ -41,25 +58,30 @@ scanimage -L
 ```
 
 Expected device: `hp200:usb`. Installation adds a separate backend and does
-not replace the Epson drivers or the main `dll.conf`.
+not replace other drivers or the main `dll.conf`.
 
 ## Calibration: required before scanning
 
 No scanner-specific calibration is distributed. Close scanning applications,
-place a clean blank white A4 sheet directly on the glass and close the lid:
+place a clean blank white A4 sheet directly on the glass and close the lid.
+Then start **Calibrate HP Scanjet 200** from the application menu (Settings);
+it asks for the resolution and the administrator password and shows the
+progress. Right-clicking the entry offers single resolutions. Without a
+desktop the same is available in a terminal:
 
 ```bash
-sudo bash calibrate.sh        # 300 dpi (also used for 75–200 dpi)
-sudo bash calibrate.sh 600    # 600 dpi
-sudo bash calibrate.sh 1200   # 1200 dpi
+sudo hp200-calibrate all      # 300, 600 and 1200 dpi (about 3 minutes)
+sudo hp200-calibrate          # 300 dpi only (also used for 75–200 dpi)
+sudo hp200-calibrate 600      # 600 dpi only
 ```
 
-Press Enter when ready. Two short passes measure dark and white reference.
-Each hardware resolution needs its own profile, installed as
-`/usr/local/share/hp200-sane/calibration-<dpi>.npz`.
-Do not calibrate while XSane or another scanner process is running.
-Repeat this command if a new profile is needed. Existing calibration is
-replaced only after a successful measurement. Do not commit profiles to Git.
+Two short passes per resolution measure dark and white reference. Each
+hardware resolution needs its own profile, stored as
+`/var/lib/hp200-sane/calibration-<dpi>.npz` (earlier versions used
+`/usr/local/share/hp200-sane`; `install.sh` moves them). Do not calibrate
+while another scanning program is running. Repeat the calibration if a new
+profile is needed: the existing one is replaced only after a successful
+measurement. Do not commit profiles to Git.
 
 ## First scan
 
