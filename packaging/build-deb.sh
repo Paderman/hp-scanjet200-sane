@@ -9,9 +9,12 @@ cd -- "$(dirname -- "$0")/.."
 
 version=$(cat VERSION)
 arch=$(dpkg --print-architecture)
+# Maintainer: HP200_MAINTAINER, otherwise the git name. A personal e-mail
+# address is never put into the package, only a GitHub noreply address.
 name=$(git config user.name 2>/dev/null || true)
 email=$(git config user.email 2>/dev/null || true)
-maintainer="${name:-hp200-sane} <${email:-noreply@invalid}>"
+[[ $email == *@users.noreply.github.com ]] || email=noreply@users.noreply.github.com
+maintainer=${HP200_MAINTAINER:-"${name:-hp200-sane} <$email>"}
 
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT

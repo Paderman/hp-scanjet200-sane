@@ -23,18 +23,24 @@ This is an independent experimental project, not an official HP or SANE release.
 
 ## Installation
 
-### Debian/Ubuntu package
+### Packages
 
-`bash packaging/build-deb.sh` builds `dist/hp200-sane_<version>_<arch>.deb`
-(build requirements as below, no root needed). Install it with
+Packages are built from this working tree; each was tested by building,
+installing and loading the backend in a container of the distribution.
 
-```bash
-sudo apt install ./dist/hp200-sane_*.deb
-```
+| Distribution | Build | Install |
+|---|---|---|
+| Debian, Ubuntu, Kubuntu, Mint | `bash packaging/build-deb.sh` | `sudo apt install ./dist/hp200-sane_*.deb` |
+| Fedora, openSUSE | `bash packaging/build-rpm.sh` (needs `rpm-build`) | `sudo dnf install ./dist/hp200-sane-*.x86_64.rpm` or `sudo zypper install ...` |
+| Arch, Manjaro | `cd packaging/arch && makepkg -si` | (done by `makepkg -i`) |
 
-apt pulls in the runtime dependencies. Remove a manual installation first
-(`sudo bash uninstall.sh`); the package takes over its calibration profiles.
-`sudo apt remove hp200-sane` keeps the calibration, `apt purge` removes it.
+The package manager pulls in the runtime dependencies. Remove a manual
+installation first (`sudo bash uninstall.sh`); the Debian package takes over
+its calibration profiles. Removing the package keeps the calibration in
+`/var/lib/hp200-sane`; `apt purge` removes it. The version is in `VERSION`
+(and in the RPM spec and PKGBUILD). The package maintainer is
+`HP200_MAINTAINER` or the git user name with a GitHub noreply address; a
+personal e-mail address is not put into packages.
 
 ### From source
 

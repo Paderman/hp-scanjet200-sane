@@ -33,7 +33,7 @@ all: libsane-hp200.so.1
 
 libsane-hp200.so.1: hp200.c .build-config
 	$(CC) $(CFLAGS) -std=c99 -fPIC -shared '-DHP200_BRIDGE="$(DATADIR)/sane_bridge.py"' \
-	  '-DHP200_PYTHON="$(PYTHON)"' -o $@ $< -Wl,-soname,libsane-hp200.so.1 -lusb-1.0
+	  '-DHP200_PYTHON="$(PYTHON)"' $(LDFLAGS) -o $@ $< -Wl,-soname,libsane-hp200.so.1 -lusb-1.0
 
 install: all
 	install -d -m 755 $(DESTDIR)$(DATADIR)/data $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(BINDIR) $(DESTDIR)$(APPDIR) \

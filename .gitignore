@@ -6,3 +6,6 @@ calibration-*.npz
 testblatt.pdf
 .build-config
 dist/
+packaging/arch/pkg/
+packaging/arch/src/
+packaging/arch/*.pkg.tar.*
