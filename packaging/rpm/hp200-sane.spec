@@ -58,6 +58,7 @@ udevadm control --reload-rules >/dev/null 2>&1 || :
 %doc README.md UPSTREAM.txt
 %{_bindir}/hp200-calibrate
 %{_bindir}/hp200-calibrate-gui
+%{_bindir}/hp200-settings
 %{_libdir}/sane/libsane-hp200.so
 %{_libdir}/sane/libsane-hp200.so.1
 %dir %{_sysconfdir}/sane.d/dll.d

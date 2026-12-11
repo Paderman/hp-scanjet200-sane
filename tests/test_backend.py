@@ -442,6 +442,14 @@ class InstallTests(unittest.TestCase):
               'etc/sane.d/dll.d/hp200','etc/sane.d/hp200.conf','usr/lib/udev/rules.d/70-hp200-sane.rules'):
      self.assertTrue((t/f).exists(),f)
     self.assertTrue((t/'var/lib/hp200-sane').is_dir())
+    # The RPM spec lists files one by one: every program, config file and
+    # menu entry must be there, or rpmbuild stops with "unpackaged files".
+    spec=(root/'packaging/rpm/hp200-sane.spec').read_text()
+    macros={'usr/bin/':'%{_bindir}/','etc/':'%{_sysconfdir}/','usr/share/applications/':'%{_datadir}/applications/'}
+    for prefix,macro in macros.items():
+     for f in (t/prefix).rglob('*'):
+      if f.is_file():
+       self.assertIn(macro+str(f.relative_to(t/prefix)),spec,'missing in the RPM %files: '+str(f.relative_to(t)))
     for f in t.rglob('*'):
      if f.is_file() and f.suffix not in ('.bin','.1'):
       self.assertNotRegex(f.read_text(errors='replace'),r'@[A-Z]+@',str(f))
