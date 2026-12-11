@@ -23,6 +23,6 @@ pkgbase = hp200-sane
 	optdepends = xsane: scanning program
 	backup = etc/sane.d/dll.d/hp200
 	source = hp200-sane-0.3.2.tar.gz::https://github.com/Paderman/hp-scanjet200-sane/archive/refs/tags/v0.3.2.tar.gz
-	sha256sums = 142ea3bbf3462b06112374fcddb87686c793cbb800662d978832b781e2137775
+	sha256sums = 8425256c1897f6b8efe6073a7cc6e2e0f0c5fee3a7c65bcced5712db48436d81
 
 pkgname = hp200-sane

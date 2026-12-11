@@ -18,7 +18,7 @@ makedepends=('gcc' 'make' 'pkgconf')
 backup=('etc/sane.d/dll.d/hp200')
 install=hp200-sane.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('142ea3bbf3462b06112374fcddb87686c793cbb800662d978832b781e2137775')
+sha256sums=('8425256c1897f6b8efe6073a7cc6e2e0f0c5fee3a7c65bcced5712db48436d81')
 
 build() {
   cd "hp-scanjet200-sane-$pkgver"
