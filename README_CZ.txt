@@ -8,7 +8,8 @@ Kalibrační profil není přiložen. Vytvořte jej pro svůj kus skeneru.
 
 FUNKCE
 - USB ID 03f0:1c05, SANE jméno hp200:usb
-- barevný RGB nebo stupně šedi, 8 bitů na kanál
+- barevný RGB nebo stupně šedi, 8 nebo 16 bitů na kanál (--depth 16)
+- černobílý režim Lineart (1 bit na pixel) s nastavitelným prahem (--threshold, 0–100 %)
 - 300 dpi, plocha A4, volitelný obdélník
 - kalibrace sloupců a barevných kanálů z vlastního profilu
 - předávání obrazu přes standardní SANE API, bez úprav XSane

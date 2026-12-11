@@ -378,21 +378,24 @@ def make_profile(dark_raw, white_raw, dark_rows, white_rows, path, dpi=300):
                             dark=dark.astype(np.float32), dpi=np.array(dpi))
 
 
-def decode(raw, rows, calibration=None, dpi=300, crop=None):
-    """Decode a raw frame to sRGB uint8 (rows, visible, 3).
+def decode(raw, rows, calibration=None, dpi=300, crop=None, bits=8):
+    """Decode a raw frame to sRGB (rows, visible, 3), uint8 or with bits=16 uint16.
 
     crop=(y0, y1, x0, x1) in hardware pixels returns only that part.
     Column 0 of the result is sensor column X_OFFSET[dpi] (paper left edge).
     """
     import numpy as np
-    strips = list(decode_strips(raw, rows, calibration, dpi, crop))
+    strips = list(decode_strips(raw, rows, calibration, dpi, crop, bits))
     return np.concatenate(strips) if len(strips) > 1 else strips[0]
 
 
-def decode_strips(raw, rows, calibration=None, dpi=300, crop=None):
+def decode_strips(raw, rows, calibration=None, dpi=300, crop=None, bits=8):
     """Like decode(), but yields the result in strips of at most STRIP rows,
     so a 2400 dpi page never has to be held in memory as a whole."""
     import numpy as np
+    if bits not in (8, 16):
+        raise ValueError('Unsupported bit depth %r' % (bits,))
+    top, dtype = (255, np.uint8) if bits == 8 else (65535, np.uint16)
     v, o = visible(dpi), X_OFFSET[dpi]
     y0, y1, x0, x1 = crop if crop is not None else (0, rows, 0, v)
     if not (0 <= y0 < y1 <= rows and 0 <= x0 < x1 <= v):
@@ -411,7 +414,7 @@ def decode_strips(raw, rows, calibration=None, dpi=300, crop=None):
         linear = np.clip((rgb_rows(planes, r, e)[:, o+x0:o+x1].astype(np.float32) - offset) / denom, 0, 1)
         encoded = np.where(linear <= .0031308, linear * 12.92,
                            1.055 * np.power(linear, 1/2.4) - .055)
-        yield np.rint(encoded * 255).clip(0, 255).astype(np.uint8)
+        yield np.rint(encoded * top).clip(0, top).astype(dtype)
 
 
 def main():

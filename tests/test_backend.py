@@ -54,6 +54,41 @@ class BackendTests(unittest.TestCase):
   result=[];t=threading.Thread(target=lambda:result.append(lib.sane_hp200_start(self.h)))
   t.start();time.sleep(.3);lib.sane_hp200_cancel(self.h);t.join(2)
   self.assertFalse(t.is_alive());self.assertEqual(result,[2])
+ def setmode(self,mode):
+  value=c.create_string_buffer(mode.encode(),16);info=I()
+  self.assertEqual(lib.sane_hp200_control_option(self.h,1,1,value,c.byref(info)),0);return info.value
+ def params(self):
+  p=Params();self.assertEqual(lib.sane_hp200_get_parameters(self.h,c.byref(p)),0);return p
+ def read_all(self):
+  self.assertEqual(lib.sane_hp200_start(self.h),0)
+  data=bytearray();buf=c.create_string_buffer(4096);n=I()
+  while lib.sane_hp200_read(self.h,buf,len(buf),c.byref(n))==0:data.extend(buf.raw[:n.value])
+  return bytes(data)
+ def test_depth_16(self):
+  self.setword(5,40*65536);self.setword(6,30*65536)  # 474x354 px at 300 dpi
+  self.assertEqual(self.setword(7,16),(16,4))
+  p=self.params();self.assertEqual((p.format,p.depth,p.bpl,p.lines),(1,16,474*6,354))
+  self.assertEqual(len(self.read_all()),474*6*354)
+  self.setmode('Gray');p=self.params();self.assertEqual((p.format,p.depth,p.bpl),(0,16,474*2))
+  self.assertEqual(len(self.read_all()),474*2*354)
+  val=I(12);self.assertEqual(lib.sane_hp200_control_option(self.h,7,1,c.byref(val),None),4)
+ def test_lineart(self):
+  lib.sane_hp200_get_option_descriptor.restype=c.c_void_p
+  inactive=lambda i:bool(c.cast(lib.sane_hp200_get_option_descriptor(self.h,i),c.POINTER(I))[9]&32)  # cap after 3 pointers + type, unit, size
+  self.assertEqual((inactive(7),inactive(8)),(False,True))
+  thr=I(60*65536);self.assertEqual(lib.sane_hp200_control_option(self.h,8,1,c.byref(thr),None),4)
+  self.assertEqual(self.setmode('Lineart')&2,2)  # SANE_INFO_RELOAD_OPTIONS
+  self.assertEqual((inactive(7),inactive(8)),(True,False))
+  self.assertEqual(self.setword(8,60*65536)[0],60*65536)
+  val=I();lib.sane_hp200_control_option(self.h,8,0,c.byref(val),None);self.assertEqual(val.value,60*65536)
+  self.setword(5,40*65536);self.setword(6,30*65536)
+  for dpi,(w,h) in {300:(474,354),75:(119,89),600:(948,708)}.items():
+   self.setword(2,dpi);p=self.params()
+   self.assertEqual((p.format,p.depth,p.width,p.bpl,p.lines),(0,1,w,(w+7)//8,h))
+   self.assertEqual(len(self.read_all()),(w+7)//8*h)
+  val=I(16);self.assertEqual(lib.sane_hp200_control_option(self.h,7,1,c.byref(val),None),4)
+  thr=I(101*65536);self.assertEqual(lib.sane_hp200_control_option(self.h,8,1,c.byref(thr),None),4)
+  self.assertEqual(self.setmode('Gray')&2,2);self.assertEqual(self.params().depth,8)
  def test_invalid_geometry_and_single_open(self):
   self.setword(3,200*65536);self.setword(5,100*65536)
   self.assertEqual(lib.sane_hp200_start(self.h),4)
@@ -183,15 +218,43 @@ class BridgeEndToEndTests(unittest.TestCase):
   try:
    b.main()
   finally:sys.argv,sys.stdout,b.Scanner,b.calibration_path=old
-  import struct;magic,w,h,ch=struct.unpack('<4sIII',out.getvalue()[:16])
-  self.assertEqual(len(out.getvalue()),16+w*h*ch)
-  return calls,(w,h,ch)
+  import struct;magic,w,h,ch,depth=struct.unpack('<4sIIII',out.getvalue()[:20])
+  self.assertEqual(magic,b'SJ21')
+  bpl=(w+7)//8 if depth==1 else w*ch*depth//8
+  self.assertEqual(len(out.getvalue()),20+bpl*h)
+  self.pixels=out.getvalue()[20:]
+  return calls,(w,h,ch,depth)
  def test_600_is_hardware_pass(self):
   calls,size=self.run_bridge([10,20,100,50,'Color',600])
-  self.assertEqual(calls,[(140,600)]);self.assertEqual(size,(200,100,3))
+  self.assertEqual(calls,[(140,600)]);self.assertEqual(size,(200,100,3,8))
  def test_150_downscales_300_pass(self):
   calls,size=self.run_bridge([10,20,100,50,'Gray',150])
-  self.assertEqual(calls,[(70,300)]);self.assertEqual(size,(50,25,1))
+  self.assertEqual(calls,[(70,300)]);self.assertEqual(size,(50,25,1,8))
+ def test_16_bit(self):
+  """Raw 30000 of white 60000: linear .5, sRGB .7354 -> 48192 (8 bit: 188)."""
+  import numpy as np
+  for args,size in (([10,20,100,50,'Color',600,16,128],(200,100,3,16)),
+                    ([10,20,100,50,'Gray',150,16,128],(50,25,1,16)),
+                    ([10,20,100,50,'Color',300,16,128],(100,50,3,16))):
+   calls,got=self.run_bridge(args);self.assertEqual(got,size)
+   values=np.frombuffer(self.pixels,np.uint16)  # native byte order
+   self.assertTrue(np.all(np.abs(values.astype(int)-48192)<=1),(args,values.min(),values.max()))
+  self.run_bridge([10,20,100,50,'Gray',600,8,128])
+  self.assertEqual(set(self.pixels),{188})
+ def test_lineart(self):
+  """Gray 188 stays white up to threshold 188 and is black (bit 1) from 189 on."""
+  for threshold,byte in ((128,0),(188,0),(189,255)):
+   calls,size=self.run_bridge([10,20,21,50,'Lineart',300,1,threshold])
+   self.assertEqual(size,(21,50,1,1))
+   # 21 px = 3 bytes per row; padding bits of the last byte stay 0
+   self.assertEqual(self.pixels,bytes([byte,byte,byte&0xf8])*50)
+  calls,size=self.run_bridge([10,20,100,50,'Lineart',75,1,200])
+  self.assertEqual((calls,size),([(70,300)],(25,13,1,1)))
+  self.assertEqual(self.pixels,b'\xff\xff\xff\x80'*13)
+ def test_bad_arguments(self):
+  for args in ([0,0,10,10,'Halftone',300],[0,0,10,10,'Lineart',300,8,128],
+               [0,0,10,10,'Color',300,1,128],[0,0,10,10,'Gray',300,8,300]):
+   with self.assertRaises(ValueError):self.run_bridge(args)
 
 class InstallTests(unittest.TestCase):
  """make install into a DESTDIR; menu entry, polkit rule and calibration tools."""

@@ -1,5 +1,12 @@
 #!/usr/bin/python3
-"""SANE worker. stdout is exclusively SJ20 header and RGB/gray pixels."""
+"""SANE worker. stdout is exclusively the SJ21 header and RGB/gray/lineart pixels.
+
+Arguments: x y width height (300 dpi grid) mode dpi [depth threshold]
+mode is Color, Gray or Lineart; depth 8 or 16 (1 for Lineart); threshold
+0..255 is the gray level below which a Lineart pixel is black.
+Header: b'SJ21', width, height, channels, bits per sample (uint32 little endian).
+16 bit samples are written in native byte order, as SANE requires.
+"""
 import contextlib
 import fcntl
 import logging
@@ -34,10 +41,17 @@ def out_size(n, dpi):
 
 
 def downscale(image, width, height):
-    """Area-correct (antialiased) Lanczos downscale of an uint8 RGB/gray array."""
-    mode = 'L' if image.ndim == 2 else 'RGB'
-    small = Image.fromarray(np.ascontiguousarray(image), mode).resize((width, height), LANCZOS)
-    return np.asarray(small, dtype=np.uint8)
+    """Area-correct (antialiased) Lanczos downscale of an uint8/uint16 RGB/gray array."""
+    if image.dtype == np.uint8:
+        mode = 'L' if image.ndim == 2 else 'RGB'
+        small = Image.fromarray(np.ascontiguousarray(image), mode).resize((width, height), LANCZOS)
+        return np.asarray(small, dtype=np.uint8)
+    # Pillow has no 16 bit RGB mode: resize each channel as 32 bit float.
+    planes = [image] if image.ndim == 2 else [image[..., c] for c in range(image.shape[2])]
+    out = [np.asarray(Image.fromarray(p.astype(np.float32), 'F').resize((width, height), LANCZOS))
+           for p in planes]
+    out = out[0] if image.ndim == 2 else np.stack(out, axis=-1)
+    return np.rint(out).clip(0, 65535).astype(np.uint16)
 
 
 def hardware_dpi(dpi):
@@ -46,8 +60,14 @@ def hardware_dpi(dpi):
 
 
 def to_gray(image):
+    """Luma of an uint8 or uint16 RGB array, same dtype."""
     rgb = image.astype(np.uint32)
-    return ((77*rgb[..., 0]+150*rgb[..., 1]+29*rgb[..., 2]) >> 8).astype(np.uint8)
+    return ((77*rgb[..., 0]+150*rgb[..., 1]+29*rgb[..., 2]) >> 8).astype(image.dtype)
+
+
+def to_lineart(gray, threshold):
+    """uint8 gray -> SANE lineart rows: 1 bit per pixel, MSB left, 1 = black."""
+    return np.packbits(gray < threshold, axis=1)
 
 
 def interrupted(signum, frame):
@@ -76,8 +96,20 @@ def find_profile(hw):
 
 def main():
     x, y, width, height = [int(v) for v in sys.argv[1:5]]
-    gray = sys.argv[5] == 'Gray'
+    mode = sys.argv[5]
+    if mode not in ('Color', 'Gray', 'Lineart'):
+        raise ValueError('Unsupported mode %r' % mode)
+    lineart = mode == 'Lineart'
+    gray = mode != 'Color'
     dpi = int(sys.argv[6]) if len(sys.argv) > 6 else HW_DPI
+    depth = int(sys.argv[7]) if len(sys.argv) > 7 else (1 if lineart else 8)
+    threshold = int(sys.argv[8]) if len(sys.argv) > 8 else 128
+    valid_depth = depth == 1 if lineart else depth in (8, 16)
+    if not valid_depth:
+        raise ValueError('Invalid depth %d for %s' % (depth, mode))
+    if not 0 <= threshold <= 255:
+        raise ValueError('Invalid threshold %d' % threshold)
+    bits = 16 if depth == 16 else 8  # Lineart is thresholded from 8 bit gray
     if dpi not in SUPPORTED_DPI:
         raise ValueError('Unsupported resolution %d dpi' % dpi)
     if not (0 <= x < VISIBLE and 0 <= y < PAGE_ROWS and
@@ -105,22 +137,24 @@ def main():
                 output = sys.stdout.buffer
                 if dpi != hw:
                     # Software resolutions: small 300 dpi image, downscale at once.
-                    image = decode(raw, rows, profile, hw, crop=crop)
+                    image = decode(raw, rows, profile, hw, crop=crop, bits=bits)
                     if gray:
                         image = to_gray(image)
                     image = downscale(image, out_w, out_h)
                     strips = [image]
                 else:
                     # Native resolutions: stream strips, a 2400 dpi page is GBs.
-                    strips = decode_strips(raw, rows, profile, hw, crop=crop)
+                    strips = decode_strips(raw, rows, profile, hw, crop=crop, bits=bits)
                     if gray:
                         strips = (to_gray(s) for s in strips)
-                output.write(struct.pack('<4sIII', b'SJ20', out_w, out_h, 1 if gray else 3))
+                output.write(struct.pack('<4sIIII', b'SJ21', out_w, out_h, 1 if gray else 3, depth))
                 output.flush()
                 sent = 0
                 for strip in strips:
                     if strip.shape[1] != out_w:
                         raise RuntimeError('Unexpected output width %r' % (strip.shape,))
+                    if lineart:
+                        strip = to_lineart(strip, threshold)
                     output.write(np.ascontiguousarray(strip).tobytes())
                     sent += strip.shape[0]
                 if sent != out_h:

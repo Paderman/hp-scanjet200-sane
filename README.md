@@ -16,7 +16,10 @@ This is an independent experimental project, not an official HP or SANE release.
   scanner status (a 30 mm strip takes about 50 s)
 - 75, 100, 150 and 200 dpi are produced by downscaling the calibrated 300 dpi
   image in software (Pillow Lanczos), as the Windows driver does as well
-- RGB color and grayscale, 8 bits per channel
+- RGB color and grayscale with 8 or 16 bits per channel (`--depth 16`;
+  16 bit samples in native byte order, as SANE specifies)
+- Lineart (black and white, 1 bit per pixel) from the calibrated gray image
+  with an adjustable threshold (`--threshold`, 0–100 %, default 50 %)
 - A4 and rectangular selection; software cropping
 - Per-column two-point dark/white calibration
 - Cancellation requests parking through the Python worker
@@ -121,6 +124,9 @@ Replace the white reference with your document, close the lid, then:
 ```bash
 scanimage -d hp200:usb --mode Color --resolution 300 -l 0 -t 0 -x 210 -y 30 --format=pnm > test.pnm 2> test.log
 xdg-open test.pnm
+# 16 bit color as TIFF, black and white text page
+scanimage -d hp200:usb --mode Color --depth 16 --resolution 600 -x 210 -y 30 --format=tiff > test16.tif
+scanimage -d hp200:usb --mode Lineart --threshold 55 --resolution 300 --format=pnm > text.pbm
 xsane hp200:usb
 ```
 
@@ -162,7 +168,7 @@ not part of the repository.
 rulers, crosses, line pairs, grey wedge); `tools/analyse_testchart.py`
 measures a scan of it: start position, scale and skew in millimetres.
 
-C backend tests cover byte streaming, crops, grayscale parameters,
+C backend tests cover byte streaming, crops, grayscale, 16 bit and lineart parameters,
 resolution constraints, repeat scans, invalid geometry and cancellation.
 The worker has been compared against the original decoder on real RAW data
 with a validated calibration. These tests do not replace hardware testing.
