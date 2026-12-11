@@ -1,7 +1,7 @@
 # PKGBUILD for Arch Linux and Manjaro.
 #   cd packaging/arch && makepkg -si     (builds from the parent working tree)
 pkgname=hp200-sane
-pkgver=0.3.0
+pkgver=0.3.1
 pkgrel=1
 pkgdesc='SANE backend for the HP Scanjet 200 flatbed scanner'
 arch=('x86_64' 'aarch64')
