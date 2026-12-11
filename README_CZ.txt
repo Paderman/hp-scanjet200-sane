@@ -14,6 +14,14 @@ FUNKCE
   plocha A4, volitelný obdélník
 - 2400 dpi je pomalé (strana A4 asi 15–20 minut); kalibrace: sudo hp200-calibrate 2400
 - kalibrace sloupců a barevných kanálů z vlastního profilu
+- položka nabídky „HP Scanjet 200“: okno s kartami Kalibrace (stáří profilů,
+  kalibrace vybraných rozlišení), Připomenutí a Informace; vyžaduje Qt pro
+  Python (PySide6 nebo PyQt6), jinak se otevřou jednoduché dialogy
+- je-li profil starší než půl roku, skenování připomene novou kalibraci
+  (oznámení na ploše nejvýše jednou denně); nastavení pro vlastní účet:
+  položka nabídky „HP Scanjet 200“ → karta „Připomenutí“,
+  pro všechny uživatele v /etc/sane.d/hp200.conf:
+  calibration-max-age 180 (dní, 0 = vypnuto)
 - předávání obrazu přes standardní SANE API, bez úprav XSane
 - zrušení pošle Pythonu SIGINT, program se pokusí vrátit hlavu domů
 

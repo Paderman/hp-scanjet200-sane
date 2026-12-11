@@ -363,6 +363,16 @@ def load_profile(path, dpi=300):
         return white.astype(np.float32), dark.astype(np.float32)
 
 
+def profile_created(path):
+    """Time (seconds since the epoch) a profile was measured. Profiles before
+    0.3.3 have no timestamp: then the file's modification time."""
+    import numpy as np
+    with np.load(str(path), allow_pickle=False) as profile:
+        if 'created' in profile.files:
+            return float(profile['created'])
+    return Path(str(path)).stat().st_mtime
+
+
 def calibration_path(directory, dpi=300):
     return Path(directory) / ('calibration-%d.npz' % check_dpi(dpi))
 
@@ -383,7 +393,8 @@ def make_profile(dark_raw, white_raw, dark_rows, white_rows, path, dpi=300):
         LOG.warning('White reference near clipping R/G/B: %s; clipped detail cannot be restored', saturated)
     with open(str(path), 'wb') as sink:
         np.savez_compressed(sink, white=white.astype(np.float32),
-                            dark=dark.astype(np.float32), dpi=np.array(dpi))
+                            dark=dark.astype(np.float32), dpi=np.array(dpi),
+                            created=np.array(time.time()))
 
 
 def decode(raw, rows, calibration=None, dpi=300, crop=None, bits=8):

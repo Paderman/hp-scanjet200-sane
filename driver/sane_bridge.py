@@ -12,14 +12,19 @@ import fcntl
 import logging
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
 import struct
+import subprocess
 import sys
 import tempfile
+import time
 import traceback
 import numpy as np
 from PIL import Image
-from scanjet200 import Scanner, decode, decode_strips, load_profile, calibration_path, width, PAGE_ROWS, VISIBLE
+from scanjet200 import (Scanner, decode, decode_strips, load_profile, calibration_path, profile_created,
+                        width, PAGE_ROWS, VISIBLE)
 
 # hp200.c always passes the rectangle in 300 dpi pixels (HW_DPI grid) plus the
 # requested resolution. 300, 600, 1200 and 2400 dpi are hardware passes, each
@@ -103,7 +108,173 @@ def find_profile(hw):
                        'menu entry "Calibrate HP Scanjet 200" first' % (hw, hw))
 
 
+# --- Reminder for old calibration profiles ----------------------------------
+# Settings file of the backend; HP200_CONFIG overrides it (tests).
+CONFIG = '/etc/sane.d/hp200.conf'
+DEFAULT_MAX_AGE = 180  # days
+DAY = 86400
+# Texts: lang/<code>.sh of the shell scripts, installed next to this file
+# (DATADIR/lang) or, in the source tree, in ../lang.
+HERE = Path(__file__).resolve().parent
+LANG_DIRS = (HERE / 'lang', HERE.parent / 'lang')
+
+
+def user_config():
+    """Settings of the user (menu dialog), read after the system file."""
+    base = os.environ.get('XDG_CONFIG_HOME') or os.path.join(os.path.expanduser('~'), '.config')
+    return Path(base) / 'hp200-sane' / 'hp200.conf'
+
+
+def read_config(path=None):
+    """Settings as {name: value}: the system file, then the user's file;
+    comments start with #. With path only that file."""
+    paths = [Path(path)] if path else [Path(os.environ.get('HP200_CONFIG') or CONFIG), user_config()]
+    settings = {}
+    for config in paths:
+        try:
+            lines = config.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            fields = line.split('#', 1)[0].split()
+            if len(fields) == 2:
+                settings[fields[0]] = fields[1]
+    return settings
+
+
+def max_age_days(settings):
+    """calibration-max-age in days; 0 turns the reminder off."""
+    value = settings.get('calibration-max-age', DEFAULT_MAX_AGE)
+    try:
+        return max(0, int(value))
+    except ValueError:
+        logging.warning('hp200.conf: invalid calibration-max-age %r, using %d', value, DEFAULT_MAX_AGE)
+        return DEFAULT_MAX_AGE
+
+
+def read_texts(path):
+    """T[key]='text' entries of a language file (texts contain no ')."""
+    return dict(re.findall(r"^T\[(\w+)\]='([^']*)'", path.read_text(), re.M))
+
+
+def lang_folder():
+    return next((d for d in LANG_DIRS if (d / 'en.sh').is_file()), None)
+
+
+def lang_code():
+    """Language like lang.sh: HP200_LANG, LC_ALL, LC_MESSAGES, LANG; "en" if
+    there is no lang/<code>.sh for it."""
+    code = next((os.environ[v] for v in ('HP200_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG') if os.environ.get(v)), 'en')
+    code = re.split('[_.@]', code)[0]
+    folder = lang_folder()
+    if re.fullmatch('[a-z]{2,3}', code) and folder and (folder / (code + '.sh')).is_file():
+        return code
+    return 'en'
+
+
+def texts():
+    """Texts in the user's language; English as fallback for missing ones."""
+    folder = lang_folder()
+    if folder is None:
+        return {}
+    result = read_texts(folder / 'en.sh')
+    code = lang_code()
+    if code != 'en':
+        result.update(read_texts(folder / (code + '.sh')))
+    return result
+
+
+def msg(key, *args):
+    """Text of key, a printf format like in the shell scripts."""
+    return texts().get(key, key) % args
+
+
+DAY_FORMS = {'one': 'day_one', 'few': 'day_few', 'other': 'day_other'}
+
+
+def plural(n, code=None):
+    """Plural form of a count: German 0 and 1 "Tag", English 1 "day", Czech
+    1 "den", 2-4 "dny", otherwise "dní"."""
+    code = code or lang_code()
+    if code == 'cs':
+        return 'one' if n == 1 else 'few' if 2 <= n <= 4 else 'other'
+    if code == 'de':
+        return 'one' if n <= 1 else 'other'
+    return 'one' if n == 1 else 'other'
+
+
+def days_text(n):
+    """"1 Tag", "2 Tage", ... in the user's language."""
+    return msg(DAY_FORMS[plural(n)], n)
+
+
+def notify(title, text):
+    """Desktop notification; never blocks and never writes to stdout (the pixel pipe)."""
+    if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')) or not shutil.which('notify-send'):
+        return
+    subprocess.Popen(['notify-send', '--app-name=HP Scanjet 200', '--icon=scanner', title, text],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def stamp_path(hw):
+    """File whose time records the last reminder for a resolution."""
+    cache = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
+    return Path(cache) / 'hp200-sane' / ('reminded-%d' % hw)
+
+
+def remind_old_profile(profile, hw, now=None):
+    """Warn when the profile is older than calibration-max-age: on stderr
+    (scanimage) every scan, as desktop notification at most once a day."""
+    now = time.time() if now is None else now
+    limit = max_age_days(read_config())
+    age = int((now - profile_created(profile)) // DAY)
+    if not limit or age <= limit:
+        return False
+    text = msg('old_profile', hw, days_text(age), hw)
+    logging.warning('%s', text)
+    stamp = stamp_path(hw)
+    if stamp.exists() and now - stamp.stat().st_mtime < DAY:
+        return True
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
+    os.utime(str(stamp), (now, now))
+    notify(msg('old_profile_title'), text)
+    return True
+
+
+def save_user_max_age(days):
+    """Store the reminder time for this user (menu entry, no password)."""
+    path = user_config()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('# HP Scanjet 200: set with the menu entry, see /etc/sane.d/hp200.conf.\n'
+                    'calibration-max-age %d\n' % max(0, int(days)))
+    return path
+
+
+def profile_time(hw):
+    """When the profile of a hardware resolution was measured, None without one."""
+    try:
+        return profile_created(find_profile(hw))
+    except (RuntimeError, OSError, ValueError, KeyError):
+        return None
+
+
+def reminder_status(now=None):
+    """For the menu dialog: "max-age DAYS", then "DPI AGE_DAYS" per hardware
+    resolution, "-" without profile."""
+    now = time.time() if now is None else now
+    lines = ['max-age %d' % max_age_days(read_config())]
+    for hw in NATIVE_DPI:
+        created = profile_time(hw)
+        lines.append('%d %s' % (hw, '-' if created is None else '%d' % ((now - created) // DAY)))
+    return '\n'.join(lines)
+
+
 def main():
+    if sys.argv[1:] == ['--reminder-status']:
+        print(reminder_status())
+        return
     x, y, width, height = [int(v) for v in sys.argv[1:5]]
     mode = sys.argv[5]
     if mode not in ('Color', 'Gray', 'Lineart'):
@@ -128,6 +299,10 @@ def main():
     k = hw // HW_DPI  # 300 dpi grid -> hardware pixels
     profile = find_profile(hw)
     load_profile(profile, hw)  # validate before moving the head
+    try:
+        remind_old_profile(profile, hw)
+    except Exception:  # a reminder must never stop a scan
+        logging.debug('Calibration age check failed', exc_info=True)
     signal.signal(signal.SIGINT, interrupted)
     # Local lock prevents another XSane session starting while cancellation parks.
     fd = os.open('/tmp/hp200-sane-%d.lock' % os.getuid(),

@@ -276,6 +276,154 @@ class BridgeEndToEndTests(unittest.TestCase):
                [0,0,10,10,'Color',300,1,128],[0,0,10,10,'Gray',300,8,300]):
    with self.assertRaises(ValueError):self.run_bridge(args)
 
+class ReminderTests(unittest.TestCase):
+ """Reminder for old calibration profiles (hp200.conf calibration-max-age)."""
+ def setUp(self):
+  import sys,os,tempfile
+  sys.path.insert(0,str(Path('driver').resolve()))
+  import sane_bridge as b;self.b=b
+  self.tmp=Path(tempfile.mkdtemp());self.sent=[]
+  self.env={k:os.environ.get(k) for k in ('HP200_CONFIG','XDG_CACHE_HOME','XDG_CONFIG_HOME','HP200_LANG','DISPLAY')}
+  os.environ.update(HP200_CONFIG=str(self.tmp/'hp200.conf'),XDG_CACHE_HOME=str(self.tmp/'cache'),
+                    XDG_CONFIG_HOME=str(self.tmp/'config'),HP200_LANG='de',DISPLAY=':0')
+  self.popen=b.subprocess.Popen;self.which=b.shutil.which
+  b.subprocess.Popen=lambda args,**kw:self.sent.append((args,kw));b.shutil.which=lambda n:'/usr/bin/'+n
+ def tearDown(self):
+  import os
+  self.b.subprocess.Popen=self.popen;self.b.shutil.which=self.which
+  for k,v in self.env.items():
+   if v is None:os.environ.pop(k,None)
+   else:os.environ[k]=v
+ def profile(self,days_old,stamp=True):
+  import numpy as np,time
+  path=self.tmp/('p%d.npz'%days_old);extra={'created':np.array(time.time()-days_old*86400)} if stamp else {}
+  np.savez_compressed(str(path),white=np.zeros(1),dark=np.zeros(1),dpi=np.array(600),**extra)
+  return path
+ def test_config(self):
+  b=self.b
+  (self.tmp/'hp200.conf').write_text('# comment\ncalibration-max-age 90  # three months\nother\n')
+  self.assertEqual(b.read_config(),{'calibration-max-age':'90'})
+  self.assertEqual(b.max_age_days(b.read_config()),90)
+  self.assertEqual(b.max_age_days({}),180)
+  self.assertEqual(b.max_age_days({'calibration-max-age':'x'}),180)
+  self.assertEqual(b.read_config(str(self.tmp/'missing')),{})
+  # the user's file (menu dialog) wins over the system file
+  (self.tmp/'config/hp200-sane').mkdir(parents=True)
+  (self.tmp/'config/hp200-sane/hp200.conf').write_text('calibration-max-age 0\n')
+  self.assertEqual(b.max_age_days(b.read_config()),0)
+ def test_status_for_dialog(self):
+  import os
+  b=self.b;os.environ['HP200_CALIBRATION_DIR']=str(self.tmp);dirs=b.PROFILE_DIRS;b.PROFILE_DIRS=()
+  try:
+   p=self.profile(42);p.rename(self.tmp/'calibration-600.npz')
+   self.assertEqual(b.reminder_status().splitlines(),['max-age 180','300 -','600 42','1200 -','2400 -'])
+  finally:
+   b.PROFILE_DIRS=dirs;os.environ.pop('HP200_CALIBRATION_DIR')
+ def test_reminder_once_a_day(self):
+  import time
+  b=self.b;old=self.profile(200)
+  self.assertFalse(b.remind_old_profile(self.profile(100),600))
+  self.assertTrue(b.remind_old_profile(old,600))
+  self.assertEqual(len(self.sent),1)
+  args,kw=self.sent[0]
+  self.assertEqual(args[:3],['notify-send','--app-name=HP Scanjet 200','--icon=scanner'])
+  self.assertEqual(args[3],'HP Scanjet 200: Kalibrierung ist alt')
+  self.assertIn('600 dpi ist 200 Tage alt',args[4]);self.assertIn('hp200-calibrate 600',args[4])
+  self.assertIs(kw['stdout'],b.subprocess.DEVNULL)  # never into the pixel pipe
+  self.assertTrue(b.remind_old_profile(old,600));self.assertEqual(len(self.sent),1)  # same day
+  self.assertTrue(b.remind_old_profile(old,600,now=time.time()+86401));self.assertEqual(len(self.sent),2)
+ def test_reminder_off_and_old_profiles(self):
+  import os,time
+  b=self.b
+  (self.tmp/'hp200.conf').write_text('calibration-max-age 0\n')
+  self.assertFalse(b.remind_old_profile(self.profile(1000),600))
+  (self.tmp/'hp200.conf').write_text('calibration-max-age 30\n')
+  legacy=self.profile(0,stamp=False);t=time.time()-40*86400;os.utime(str(legacy),(t,t))
+  self.assertTrue(b.remind_old_profile(legacy,300))  # no timestamp: file time
+  os.environ['HP200_LANG']='xx';self.assertTrue(b.msg('old_profile',1,2,3).startswith('The calibration'))
+
+def qt_available():
+ import sys;sys.path.insert(0,str(Path('driver').resolve()))
+ import hp200_settings as h
+ return h.load_qt() is not None
+
+@unittest.skipUnless(qt_available(),'Qt for Python (PySide6/PyQt6) not installed')
+class SettingsWindowTests(unittest.TestCase):
+ """Window of the menu entry, built offscreen with fake profiles and pkexec."""
+ @classmethod
+ def setUpClass(cls):
+  import os,sys
+  os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+  sys.path.insert(0,str(Path('driver').resolve()))
+  import hp200_settings as h, sane_bridge as b
+  cls.h,cls.b=h,b;cls.qt=h.load_qt()
+  cls.app=cls.qt[2].QApplication.instance() or cls.qt[2].QApplication([])
+ def setUp(self):
+  import os,tempfile,time,numpy as np
+  self.tmp=Path(tempfile.mkdtemp())
+  self.env={k:os.environ.get(k) for k in ('HP200_CONFIG','XDG_CONFIG_HOME','HP200_CALIBRATION_DIR','HP200_LANG','PATH')}
+  os.environ.update(HP200_CONFIG=str(self.tmp/'none.conf'),XDG_CONFIG_HOME=str(self.tmp/'config'),
+                    HP200_CALIBRATION_DIR=str(self.tmp),HP200_LANG='de')
+  self.dirs=self.b.PROFILE_DIRS;self.b.PROFILE_DIRS=()
+  for dpi,days in ((300,10),(600,400)):  # 1200/2400 missing, 600 too old
+   np.savez_compressed(str(self.tmp/('calibration-%d.npz'%dpi)),white=np.zeros(1),dark=np.zeros(1),
+                       dpi=np.array(dpi),created=np.array(time.time()-days*86400))
+ def tearDown(self):
+  import os
+  self.b.PROFILE_DIRS=self.dirs
+  for k,v in self.env.items():
+   if v is None:os.environ.pop(k,None)
+   else:os.environ[k]=v
+ def rows(self,w):
+  t=w.table;return [[t.topLevelItem(i).text(c) for c in (0,2,3)]+[t.topLevelItem(i).checkState(0).name]
+                    for i in range(t.topLevelItemCount())]
+ def test_table_and_preselection(self):
+  w=self.h.build_window(self.qt,'/usr/bin')
+  self.assertEqual([r[:3] for r in self.rows(w)],[
+   ['300 dpi (gilt auch für 75-200 dpi)','10 Tage','In Ordnung'],['600 dpi','400 Tage','Neu kalibrieren'],
+   ['1200 dpi','–','Nicht kalibriert'],['2400 dpi','–','Nicht kalibriert']])
+  self.assertEqual(w.selected(),{600,1200,2400})  # old or missing
+  self.assertEqual(self.h.build_window(self.qt,'/usr/bin','all').selected(),{300,600,1200})
+  w2=self.h.build_window(self.qt,'/usr/bin','reminder');self.assertEqual(w2.tabs.currentIndex(),1)
+ def test_reminder_tab_saves(self):
+  w=self.h.build_window(self.qt,'/usr/bin')
+  self.assertTrue(w.reminder_buttons[180].isChecked())
+  w.reminder_buttons[0].setChecked(True)  # never
+  self.assertIn('calibration-max-age 0\n',(self.tmp/'config/hp200-sane/hp200.conf').read_text())
+  self.assertEqual(w.reminder_status.text(),'Erinnerung an Neukalibrierung: Nie.')
+  self.assertEqual(self.rows(w)[1][2],'In Ordnung')  # no reminder: 600 dpi no longer "old"
+ def test_calibration_runs_with_progress(self):
+  import os,stat
+  QtCore=self.qt[0]
+  fake=self.tmp/'bin';fake.mkdir()
+  (fake/'pkexec').write_text('#!/bin/bash\nexec "$@"\n')
+  (fake/'hp200-calibrate').write_text('#!/bin/bash\necho "$*" > %s/args\necho "PROGRESS 0 2 600"\necho "PROGRESS 1 2 600"\necho "PROGRESS 2 2"\necho "Kalibrierung gespeichert (600 dpi)."\n'%self.tmp)
+  for f in fake.iterdir():f.chmod(0o755)
+  os.environ['PATH']=str(fake)+':'+os.environ['PATH']
+  w=self.h.build_window(self.qt,str(fake))
+  for i in range(w.table.topLevelItemCount()):
+   item=w.table.topLevelItem(i);hw=item.data(0,QtCore.Qt.ItemDataRole.UserRole)
+   item.setCheckState(0,QtCore.Qt.CheckState.Checked if hw==600 else QtCore.Qt.CheckState.Unchecked)
+  w.calibrate();self.assertFalse(w.start.isEnabled())
+  self.assertTrue(w.process.waitForFinished(5000))
+  self.app.processEvents()
+  self.assertIsNone(w.process)
+  self.assertEqual((self.tmp/'args').read_text().strip(),'--yes --progress --lang=de 600')
+  self.assertEqual(w.status.text(),'Kalibrierung gespeichert (600 dpi).')
+ def test_helpers(self):
+  h=self.h
+  self.assertEqual(h.parse_progress('PROGRESS 1 4 600'),(25,'600'))
+  self.assertEqual(h.parse_progress('PROGRESS 4 4'),(100,None));self.assertIsNone(h.parse_progress('Kalibrierung'))
+  dev=self.tmp/'usb/1-2';dev.mkdir(parents=True)
+  (dev/'idVendor').write_text('03f0\n');(dev/'idProduct').write_text('1c05\n')
+  self.assertTrue(h.scanner_connected(str(self.tmp/'usb')));self.assertFalse(h.scanner_connected(str(self.tmp/'none')))
+  self.assertEqual(h.reminder_label(200),'Nach 200 Tagen')
+  b=self.b
+  self.assertEqual([b.days_text(n) for n in (0,1,2,10)],['0 Tag','1 Tag','2 Tage','10 Tage'])
+  self.assertEqual([b.plural(n,'cs') for n in (0,1,2,4,5)],['other','one','few','few','other'])
+  self.assertEqual([b.plural(n,'en') for n in (0,1,2)],['other','one','other'])
+  self.assertEqual(h.version(),(Path('VERSION').read_text().strip()))
+
 class InstallTests(unittest.TestCase):
  """make install into a DESTDIR; menu entry, polkit rule and calibration tools."""
  def test_install_tree(self):
@@ -286,20 +434,24 @@ class InstallTests(unittest.TestCase):
      'UDEVDIR=/usr/lib/udev/rules.d','SANE_LIBDIR=/usr/lib/sane'],check=True,capture_output=True)
    try:
     t=Path(d)
-    for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui','usr/share/applications/hp200-calibrate.desktop',
+    for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui','usr/bin/hp200-settings',
+              'usr/share/hp200-sane/hp200_settings.py','usr/share/hp200-sane/VERSION',
+              'usr/share/applications/hp200-calibrate.desktop',
               'usr/share/polkit-1/actions/io.github.hp200sane.calibrate.policy','usr/share/hp200-sane/sane_bridge.py',
               'usr/share/hp200-sane/lang.sh','usr/share/hp200-sane/data/hp_1200.txt','usr/lib/sane/libsane-hp200.so.1',
-              'etc/sane.d/dll.d/hp200','usr/lib/udev/rules.d/70-hp200-sane.rules'):
+              'etc/sane.d/dll.d/hp200','etc/sane.d/hp200.conf','usr/lib/udev/rules.d/70-hp200-sane.rules'):
      self.assertTrue((t/f).exists(),f)
     self.assertTrue((t/'var/lib/hp200-sane').is_dir())
     for f in t.rglob('*'):
      if f.is_file() and f.suffix not in ('.bin','.1'):
       self.assertNotRegex(f.read_text(errors='replace'),r'@[A-Z]+@',str(f))
-    for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui'):
+    for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui','usr/bin/hp200-settings'):
      subprocess.run(['bash','-n',str(t/f)],check=True)
      self.assertTrue(os.access(str(t/f),os.X_OK))
     self.assertIn('exec.path">/usr/bin/hp200-calibrate<',(t/'usr/share/polkit-1/actions/io.github.hp200sane.calibrate.policy').read_text())
-    self.assertIn('Exec=/usr/bin/hp200-calibrate-gui',(t/'usr/share/applications/hp200-calibrate.desktop').read_text())
+    desktop=(t/'usr/share/applications/hp200-calibrate.desktop').read_text()
+    self.assertIn('Exec=/usr/bin/hp200-settings\n',desktop);self.assertIn('Exec=/usr/bin/hp200-settings reminder',desktop)
+    self.assertIn("--bindir '/usr/bin'",(t/'usr/bin/hp200-settings').read_text())
    finally:
     subprocess.run(['make','-s','-C',str(root),'clean'],check=True)
  def test_find_profile(self):
@@ -335,7 +487,9 @@ class InstallTests(unittest.TestCase):
   en=keys(root/'lang/en.sh')
   for f in (root/'lang').glob('*.sh'):
    self.assertEqual(keys(f),en,f.name)
-  used=set()
+  used=set(re.findall(r"\bmsg\('(\w+)'",(root/'driver/sane_bridge.py').read_text()))
+  for f in ('driver/hp200_settings.py','driver/sane_bridge.py'):
+   used|={k for k in re.findall(r"'(\w+)'",(root/f).read_text()) if k in en}
   for f in ['install.sh','uninstall.sh','calibrate.sh','scripts/hp200-calibrate.in','scripts/hp200-calibrate-gui.in']:
    text=(root/f).read_text()
    used|=set(re.findall(r'\bmsg (\w+)',text))
@@ -343,29 +497,51 @@ class InstallTests(unittest.TestCase):
     used|={k for k in en if k.startswith(prefix)}
   self.assertEqual(used-en,set())
   self.assertEqual(en-used,set(),'unused texts')
- def run_gui(self,desktop,args):
+ def run_gui(self,desktop,args,extra_env=None):
   """hp200-calibrate-gui with fake dialog tools, pkexec and hp200-calibrate."""
   import subprocess,tempfile,os
   root=Path(__file__).resolve().parents[1]
   d=Path(tempfile.mkdtemp());log=d/'log'
   fake={'pkexec':'exec "$@"',
    'hp200-calibrate':'echo "ARGS $*" >> %s; for i in 0 1; do echo "PROGRESS $i 2 600"; done; echo "PROGRESS 2 2"; echo Kalibrierung installiert'%log,
-   'zenity':'echo "zenity $*" >> %s; case "$*" in *--forms*) echo "600 dpi";; *--progress*) cat >> %s;; esac'%(log,log),
-   'kdialog':'for a; do case $a in --*) case $a in --title|--msgbox|--error|--combobox|--default|--yesno|--yes-label|--no-label|--progressbar);; *) exit 254;; esac;; esac; done; echo "kdialog $*" >> %s; case "$*" in *--combobox*) echo "1200 dpi";; *--progressbar*) echo "org.kde.kdialog-1 /ProgressDialog";; esac'%log,
+   'zenity':'echo "zenity $*" >> %s; case "$*" in *--extra-button*) if [ -n "$FAKE_REMINDER" ]; then echo "Erinnerung einstellen ..."; exit 1; fi;; *--forms*) echo "600 dpi";; *--radiolist*) echo "${FAKE_COMBO:-}";; *--progress*) cat >> %s;; esac'%(log,log),
+   'kdialog':'for a; do case $a in --*) case $a in --title|--msgbox|--error|--combobox|--default|--yesno|--yesnocancel|--yes-label|--no-label|--cancel-label|--progressbar);; *) exit 254;; esac;; esac; done; echo "kdialog $*" >> %s; case "$*" in *--yesnocancel*) exit ${FAKE_START:-0};; *--combobox*) echo "${FAKE_COMBO:-1200 dpi}";; *--progressbar*) echo "org.kde.kdialog-1 /ProgressDialog";; esac'%log,
    'qdbus6':'echo "qdbus $*" >> %s'%log}
   for name,body in fake.items():
    (d/name).write_text('#!/bin/bash\n'+body+'\n');(d/name).chmod(0o755)
-  gui=(root/'scripts/hp200-calibrate-gui.in').read_text().replace('@DATADIR@',str(root)).replace('@BINDIR@',str(d))
+  import sys
+  gui=(root/'scripts/hp200-calibrate-gui.in').read_text().replace("BRIDGE='@DATADIR@/sane_bridge.py'","BRIDGE='%s'"%(root/'driver/sane_bridge.py'))
+  gui=gui.replace('@PYTHON@',sys.executable).replace('@DATADIR@',str(root)).replace('@BINDIR@',str(d))
   (d/'gui').write_text(gui)
-  env=dict(os.environ,PATH=str(d)+':/usr/bin:/bin',XDG_CURRENT_DESKTOP=desktop,HP200_LANG='de')
+  env=dict(os.environ,PATH=str(d)+':/usr/bin:/bin',XDG_CURRENT_DESKTOP=desktop,HP200_LANG='de',
+           XDG_CONFIG_HOME=str(d/'config'),HP200_CONFIG=str(d/'none.conf'))
+  env.update(extra_env or {});self.gui_dir=d
   r=subprocess.run(['bash',str(d/'gui')]+args,env=env,capture_output=True,text=True,timeout=30)
   return r.returncode,log.read_text()
  def test_gui_zenity(self):
   rc,log=self.run_gui('GNOME',[])
   self.assertEqual(rc,0,log)
+  self.assertIn('--ok-label Kalibrieren ...',log)  # start page first
   self.assertIn('ARGS --yes --progress --lang=de 600',log)
   self.assertIn('zenity --info',log);self.assertIn('Kalibrierung installiert',log)
   self.assertIn('# Kalibrierung für 600 dpi läuft',log);self.assertIn('\n100\n',log)
+ def test_gui_reminder(self):
+  """Start page button (KDE: "no" button, GNOME: extra button) or argument."""
+  for desktop,args,env,answer,days in (('KDE',[],{'FAKE_START':'1'},'Nach 12 Monaten',365),
+                                       ('GNOME',[],{'FAKE_REMINDER':'1'},'Nie',0),
+                                       ('KDE',['reminder'],{},'Nach 3 Monaten',90)):
+   env['FAKE_COMBO']=answer
+   rc,log=self.run_gui(desktop,args,env)
+   self.assertEqual(rc,0,log)
+   if not args:
+    self.assertIn('Alter der Kalibrierprofile:',log)
+    self.assertIn('Erinnerung an Neukalibrierung: Nach 6 Monaten (empfohlen)',log)
+    self.assertIn('Erinnerung einstellen ...',log)
+   self.assertIn('Nach 6 Monaten (empfohlen)',log)
+   self.assertNotIn('ARGS',log)  # no calibration, no password
+   conf=(self.gui_dir/'config/hp200-sane/hp200.conf').read_text()
+   self.assertIn('calibration-max-age %d\n'%days,conf)
+   self.assertIn('Erinnerung an Neukalibrierung: %s.'%answer,log)
  def test_gui_kdialog_preselected(self):
   rc,log=self.run_gui('KDE',['1200'])
   self.assertEqual(rc,0,log)

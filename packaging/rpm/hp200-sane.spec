@@ -24,6 +24,7 @@ Requires:       python3-Pillow
 Requires:       python3-pillow
 %endif
 Recommends:     polkit
+Recommends:     (python3-pyside6 or python3-pyqt6 or python3-PyQt6)
 Recommends:     (kdialog or zenity)
 
 %description
@@ -32,7 +33,7 @@ the USB programs of the Windows driver: 300, 600 and 1200 dpi in hardware,
 75 to 200 dpi scaled from 300 dpi, colour and greyscale.
 
 After installation calibrate once with a white A4 sheet: menu entry
-"Calibrate HP Scanjet 200" or "sudo hp200-calibrate all".
+"HP Scanjet 200" or "sudo hp200-calibrate all".
 
 %global udevdir %(pkg-config --variable=udevdir udev)
 
@@ -61,6 +62,7 @@ udevadm control --reload-rules >/dev/null 2>&1 || :
 %{_libdir}/sane/libsane-hp200.so.1
 %dir %{_sysconfdir}/sane.d/dll.d
 %config(noreplace) %{_sysconfdir}/sane.d/dll.d/hp200
+%config(noreplace) %{_sysconfdir}/sane.d/hp200.conf
 %{udevdir}/rules.d/70-hp200-sane.rules
 %{_datadir}/applications/hp200-calibrate.desktop
 %{_datadir}/polkit-1/actions/io.github.hp200sane.calibrate.policy

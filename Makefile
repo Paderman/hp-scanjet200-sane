@@ -39,7 +39,8 @@ install: all
 	install -d -m 755 $(DESTDIR)$(DATADIR)/data $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(BINDIR) $(DESTDIR)$(APPDIR) \
 	  $(DESTDIR)$(SANE_LIBDIR) $(DESTDIR)$(SANE_CONFDIR)/dll.d $(DESTDIR)$(UDEVDIR) \
 	  $(DESTDIR)$(POLKITDIR) $(DESTDIR)$(STATEDIR)
-	install -m 644 driver/scanjet200.py driver/sane_bridge.py lang.sh LICENSE UPSTREAM.txt \
+	install -m 644 driver/scanjet200.py driver/sane_bridge.py driver/hp200_settings.py lang.sh \
+	  LICENSE UPSTREAM.txt VERSION \
 	  $(DESTDIR)$(DATADIR)/
 	install -m 644 lang/*.sh $(DESTDIR)$(DATADIR)/lang/
 	install -m 644 driver/data/boot.json driver/data/hp_*.txt driver/data/hp_*.bin \
@@ -48,10 +49,14 @@ install: all
 	ln -sf libsane-hp200.so.1 $(DESTDIR)$(SANE_LIBDIR)/libsane-hp200.so
 	printf 'hp200\n' > $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200
 	chmod 644 $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200
+	# Settings: keep a file the administrator may have changed.
+	[ -e $(DESTDIR)$(SANE_CONFDIR)/hp200.conf ] || install -m 644 hp200.conf $(DESTDIR)$(SANE_CONFDIR)/
 	install -m 644 70-hp200-sane.rules $(DESTDIR)$(UDEVDIR)/
 	$(SUBST) scripts/hp200-calibrate.in > $(DESTDIR)$(BINDIR)/hp200-calibrate
 	$(SUBST) scripts/hp200-calibrate-gui.in > $(DESTDIR)$(BINDIR)/hp200-calibrate-gui
-	chmod 755 $(DESTDIR)$(BINDIR)/hp200-calibrate $(DESTDIR)$(BINDIR)/hp200-calibrate-gui
+	$(SUBST) scripts/hp200-settings.in > $(DESTDIR)$(BINDIR)/hp200-settings
+	chmod 755 $(DESTDIR)$(BINDIR)/hp200-calibrate $(DESTDIR)$(BINDIR)/hp200-calibrate-gui \
+	  $(DESTDIR)$(BINDIR)/hp200-settings
 	$(SUBST) desktop/hp200-calibrate.desktop.in > $(DESTDIR)$(APPDIR)/hp200-calibrate.desktop
 	$(SUBST) desktop/io.github.hp200sane.calibrate.policy.in \
 	  > $(DESTDIR)$(POLKITDIR)/io.github.hp200sane.calibrate.policy
@@ -61,15 +66,18 @@ install: all
 # Calibration profiles in STATEDIR are kept: they belong to the scanner.
 uninstall:
 	rm -f $(DESTDIR)$(SANE_LIBDIR)/libsane-hp200.so.1 $(DESTDIR)$(SANE_LIBDIR)/libsane-hp200.so \
-	  $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200 $(DESTDIR)$(UDEVDIR)/70-hp200-sane.rules \
+	  $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200 $(DESTDIR)$(SANE_CONFDIR)/hp200.conf \
+	  $(DESTDIR)$(UDEVDIR)/70-hp200-sane.rules \
 	  $(DESTDIR)$(BINDIR)/hp200-calibrate $(DESTDIR)$(BINDIR)/hp200-calibrate-gui \
-	  $(DESTDIR)$(APPDIR)/hp200-calibrate.desktop \
+	  $(DESTDIR)$(BINDIR)/hp200-settings $(DESTDIR)$(APPDIR)/hp200-calibrate.desktop \
 	  $(DESTDIR)$(POLKITDIR)/io.github.hp200sane.calibrate.policy
 	rm -f $(DESTDIR)$(DATADIR)/scanjet200.py $(DESTDIR)$(DATADIR)/sane_bridge.py \
+	  $(DESTDIR)$(DATADIR)/hp200_settings.py $(DESTDIR)$(DATADIR)/VERSION \
 	  $(DESTDIR)$(DATADIR)/lang.sh $(DESTDIR)$(DATADIR)/LICENSE $(DESTDIR)$(DATADIR)/UPSTREAM.txt \
 	  $(DESTDIR)$(DATADIR)/data/boot.json $(DESTDIR)$(DATADIR)/data/hp_*.txt \
 	  $(DESTDIR)$(DATADIR)/data/hp_*.bin $(DESTDIR)$(DATADIR)/lang/*.sh
-	rm -f $(DESTDIR)$(DATADIR)/__pycache__/scanjet200.*.pyc $(DESTDIR)$(DATADIR)/__pycache__/sane_bridge.*.pyc
+	rm -f $(DESTDIR)$(DATADIR)/__pycache__/scanjet200.*.pyc $(DESTDIR)$(DATADIR)/__pycache__/sane_bridge.*.pyc \
+	  $(DESTDIR)$(DATADIR)/__pycache__/hp200_settings.*.pyc
 	-rmdir $(DESTDIR)$(DATADIR)/__pycache__ $(DESTDIR)$(DATADIR)/data \
 	  $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(DATADIR) 2>/dev/null
 

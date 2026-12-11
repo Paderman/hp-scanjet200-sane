@@ -100,10 +100,15 @@ not replace other drivers or the main `dll.conf`.
 
 No scanner-specific calibration is distributed. Close scanning applications,
 place a clean blank white A4 sheet directly on the glass and close the lid.
-Then start **Calibrate HP Scanjet 200** from the application menu (Settings);
-it asks for the resolution and the administrator password and shows the
-progress. Right-clicking the entry offers single resolutions. Without a
-desktop the same is available in a terminal:
+Then start **HP Scanjet 200** from the application menu (Settings). Its
+window has three tabs: *Calibration* lists the profiles with date, age and
+state; select resolutions and press *Calibrate selected* (the administrator
+password is requested, the progress is shown in the window). *Reminder* sets
+when scanning suggests to calibrate again, *Info* shows the version and
+whether the scanner is connected. Right-clicking the entry offers single
+resolutions. The window needs Qt for Python (PySide6 or PyQt6, recommended by
+the packages); without it the entry falls back to simple kdialog/zenity
+dialogs. Without a desktop the same is available in a terminal:
 
 ```bash
 sudo hp200-calibrate all      # 300, 600 and 1200 dpi (about 3 minutes)
@@ -119,6 +124,18 @@ hardware resolution needs its own profile, stored as
 while another scanning program is running. Repeat the calibration if a new
 profile is needed: the existing one is replaced only after a successful
 measurement. Do not commit profiles to Git.
+
+The lamp ages slowly. When a profile is older than half a year, scanning
+shows a reminder to calibrate again: a desktop notification at most once a
+day per resolution, and a line in the `scanimage` output. The scan itself is
+not affected. The tab *Reminder* of the menu entry **HP Scanjet 200** sets
+the time (3, 6 or 12 months or never) for the own user account, without a
+password; it is stored in `~/.config/hp200-sane/hp200.conf`. The default for all users
+is set in `/etc/sane.d/hp200.conf` (package updates keep a changed file):
+
+```
+calibration-max-age 180    # days; 0 turns the reminder off
+```
 
 ## First scan
 

@@ -17,11 +17,14 @@ pkgbase = hp200-sane
 	depends = python-numpy
 	depends = python-pillow
 	optdepends = polkit: graphical password prompt for the calibration
-	optdepends = kdialog: calibration dialogs on KDE
-	optdepends = zenity: calibration dialogs on other desktops
+	optdepends = pyside6: settings window of the menu entry (or python-pyqt6)
+	optdepends = python-pyqt6: settings window of the menu entry (or pyside6)
+	optdepends = kdialog: dialogs on KDE when Qt for Python is missing
+	optdepends = zenity: dialogs on other desktops when Qt for Python is missing
 	optdepends = skanlite: scanning program
 	optdepends = xsane: scanning program
 	backup = etc/sane.d/dll.d/hp200
+	backup = etc/sane.d/hp200.conf
 	source = hp200-sane-0.3.2.tar.gz::https://github.com/Paderman/hp-scanjet200-sane/archive/refs/tags/v0.3.2.tar.gz
 	sha256sums = 8425256c1897f6b8efe6073a7cc6e2e0f0c5fee3a7c65bcced5712db48436d81
 

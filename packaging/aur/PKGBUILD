@@ -10,12 +10,14 @@ url='https://github.com/Paderman/hp-scanjet200-sane'
 license=('MIT')
 depends=('sane' 'libusb' 'python' 'python-pyusb' 'python-numpy' 'python-pillow')
 optdepends=('polkit: graphical password prompt for the calibration'
-            'kdialog: calibration dialogs on KDE'
-            'zenity: calibration dialogs on other desktops'
+            'pyside6: settings window of the menu entry (or python-pyqt6)'
+            'python-pyqt6: settings window of the menu entry (or pyside6)'
+            'kdialog: dialogs on KDE when Qt for Python is missing'
+            'zenity: dialogs on other desktops when Qt for Python is missing'
             'skanlite: scanning program'
             'xsane: scanning program')
 makedepends=('gcc' 'make' 'pkgconf')
-backup=('etc/sane.d/dll.d/hp200')
+backup=('etc/sane.d/dll.d/hp200' 'etc/sane.d/hp200.conf')
 install=hp200-sane.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('8425256c1897f6b8efe6073a7cc6e2e0f0c5fee3a7c65bcced5712db48436d81')

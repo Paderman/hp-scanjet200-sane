@@ -1,7 +1,12 @@
 #!/bin/bash
 # hp200-calibrate-gui: graphical calibration for the menu entry.
 #
-#   hp200-calibrate-gui [300|600|1200|2400|all]
+#   hp200-calibrate-gui [300|600|1200|2400|all|reminder]
+#
+# Without an argument a start page shows the age of the calibration profiles
+# and offers "Calibrate ..." and "Set reminder ...". The reminder (after how
+# many days scanning suggests to calibrate again) is stored for the user in
+# ~/.config/hp200-sane/hp200.conf, without a password.
 #
 # Dialogs with kdialog (KDE) or zenity (GNOME and others), administrator
 # rights through pkexec. Without both dialog tools hp200-calibrate runs in a
@@ -11,6 +16,9 @@ set -uo pipefail
 DATADIR='@DATADIR@'
 BINDIR='@BINDIR@'
 CALIBRATE="$BINDIR/hp200-calibrate"
+PYTHON='@PYTHON@'
+BRIDGE='@DATADIR@/sane_bridge.py'
+USER_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/hp200-sane/hp200.conf"
 . "$DATADIR/lang.sh"
 TITLE=$(msg title)
 
@@ -67,6 +75,95 @@ error() {
  else
   zenity --error --title "$TITLE" --text "$1" --width 460
  fi
+}
+
+# --- Start page and reminder setting ---------------------------------------
+# read_status: profile ages and reminder days from the bridge, as lines
+# "max-age DAYS" and "DPI AGE_DAYS" ("-" without profile).
+read_status() {
+ status=$("$PYTHON" "$BRIDGE" --reminder-status 2>/dev/null) || status='max-age 180'
+ max_age=$(awk '$1 == "max-age" {print $2}' <<< "$status")
+}
+
+# days_text N: "1 Tag", "2 Tage", ... (same rule as sane_bridge.plural).
+days_text() {
+ local n=$1 form=other
+ case $HP200_LANG in
+  cs) if (( n == 1 )); then form=one; elif (( n >= 2 && n <= 4 )); then form=few; fi ;;
+  de) if (( n <= 1 )); then form=one; fi ;;
+  *)  if (( n == 1 )); then form=one; fi ;;
+ esac
+ msg "day_$form" "$n"
+}
+
+# profile_ages: one line per resolution, e.g. "300 dpi: 12 days".
+profile_ages() {
+ local dpi age
+ while read -r dpi age; do
+  [[ $dpi == max-age ]] && continue
+  if [[ $age == - ]]; then msg age_none "$dpi"; else msg age_days "$dpi" "$(days_text "$age")"; fi
+ done <<< "$status"
+}
+
+# reminder_label DAYS: "After 6 months (recommended)", "Never", "After 200 days".
+reminder_label() {
+ if [[ -n ${T[every_$1]-} ]]; then msg "every_$1"; else msg every_days "$1"; fi
+}
+
+# start_page: print "calibrate" or "reminder"; fails on close.
+start_page() {
+ local text out rc
+ text="$(msg reminder_ages)
+$(profile_ages)
+
+$(msg reminder_current "$(reminder_label "$max_age")")"
+ if [[ $tool == kdialog ]]; then
+  kdialog --title "$TITLE" --yesnocancel "$text" --yes-label "$(msg do_calibrate)" \
+   --no-label "$(msg do_reminder)" --cancel-label "$(msg close)"
+  rc=$?
+  case $rc in 0) echo calibrate ;; 1) echo reminder ;; *) return 1 ;; esac
+ else
+  out=$(zenity --question --title "$TITLE" --text "$text" --width 460 \
+   --ok-label "$(msg do_calibrate)" --cancel-label "$(msg close)" --extra-button "$(msg do_reminder)")
+  rc=$?
+  if (( rc == 0 )); then echo calibrate
+  elif [[ $out == "$(msg do_reminder)" ]]; then echo reminder
+  else return 1
+  fi
+ fi
+}
+
+# choose_reminder: print the selected number of days.
+choose_reminder() {
+ local days=(90 180 365 0) labels=() selected i
+ for i in "${days[@]}"; do labels+=("$(reminder_label "$i")"); done
+ if [[ $tool == kdialog ]]; then
+  local current=${labels[1]}
+  for i in "${!days[@]}"; do [[ ${days[i]} == "$max_age" ]] && current=${labels[i]}; done
+  selected=$(kdialog --title "$TITLE" --combobox "$(msg reminder_question)" "${labels[@]}" \
+   --default "$current") || return 1
+ else
+  local rows=()
+  for i in "${!days[@]}"; do
+   rows+=("$([[ ${days[i]} == "$max_age" ]] && echo TRUE || echo FALSE)" "${labels[i]}")
+  done
+  selected=$(zenity --list --radiolist --title "$TITLE" --text "$(msg reminder_question)" \
+   --width 460 --height 320 --column '' --column "$(msg reminder)" "${rows[@]}") || return 1
+ fi
+ for i in "${!labels[@]}"; do
+  [[ ${labels[i]} == "$selected" ]] && { echo "${days[i]}"; return 0; }
+ done
+ return 1
+}
+
+set_reminder() {
+ local days
+ days=$(choose_reminder) || exit 0
+ mkdir -p -- "$(dirname -- "$USER_CONFIG")" || exit 1
+ printf '%s\n' '# HP Scanjet 200: set with the menu entry, see /etc/sane.d/hp200.conf.' \
+  "calibration-max-age $days" > "$USER_CONFIG" || exit 1
+ info "$(msg reminder_saved "$(reminder_label "$days")")"
+ exit 0
 }
 
 # --- Fallback without dialog tool: terminal window --------------------------
@@ -130,10 +227,14 @@ show_progress() {
 choice=${1:-}
 [[ -n $tool ]] || run_in_terminal "$choice"
 
+read_status
 if [[ -z $choice ]]; then
+ choice=$(start_page) || exit 0
+ [[ $choice == reminder ]] && set_reminder
  choice=$(choose_dpi) || exit 0
  [[ -n $choice ]] || exit 0
 fi
+[[ $choice == reminder ]] && set_reminder
 
 if [[ $choice == all ]]; then
  text=$(msg prepare '300, 600, 1200' "$(msg time_all)")
