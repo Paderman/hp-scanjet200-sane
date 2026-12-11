@@ -56,6 +56,8 @@ def visible(dpi=300):
 
 
 OP_SIZES = {'CO': 5, 'CI': 4, 'BO': 2, 'BI': 1, 'WAIT': 3, 'SLEEP': 1}
+# Register write 0x01 = 0x81: end of a calibration pass (scan bit 0x40 cleared).
+SCAN_STOP = b'\x01\x81'
 
 
 def load_program(rows, lamp_off=False, dpi=300):
@@ -213,6 +215,12 @@ class Scanner:
                 req, val, idx, off, length = nums
                 if req in (4, 12):
                     self.co(req, val, idx, blob[off:off+length])
+                if (req, val) == (4, 0x83) and blob[off:off+length] == SCAN_STOP:
+                    # The motor needs ~80 ms to stop after a calibration pass.
+                    # The Windows driver is just slow enough; reprogramming the
+                    # motor tables earlier left 2400 dpi stuck before a pass
+                    # (data bit set, motor never started).
+                    self.wait_reg(0x101, 0x01, 0x00, timeout=10)
             elif kind == 'CI':
                 req, val, idx, length = nums
                 if req in (4, 12):
