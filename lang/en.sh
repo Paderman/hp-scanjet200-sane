@@ -15,7 +15,7 @@ T[removed]='The hp200 driver has been removed. Other SANE backends are not affec
 T[install_first]='Please install the backend first: sudo bash install.sh'
 
 # hp200-calibrate
-T[usage]='Usage: sudo hp200-calibrate [--yes] [300|600|1200|all]...
+T[usage]='Usage: sudo hp200-calibrate [--yes] [300|600|1200|2400|all]...
   300 dpi is also used for 75-200 dpi. Default: 300.'
 T[need_root]='Administrator rights are needed: sudo hp200-calibrate'
 T[place_sheet]='Place a clean, blank, white A4 sheet on the glass and close the lid.'
@@ -32,8 +32,10 @@ T[choice_all]='All: 300, 600 and 1200 dpi'
 T[choice_300]='300 dpi (also used for 75-200 dpi)'
 T[choice_600]='600 dpi'
 T[choice_1200]='1200 dpi'
+T[choice_2400]='2400 dpi (slow, about 4 minutes)'
 T[time_one]='about 1 minute'
 T[time_all]='about 3 minutes'
+T[time_2400]='about 4 minutes'
 T[prepare]='Calibration of %s dpi (%s)
 
 Preparation:

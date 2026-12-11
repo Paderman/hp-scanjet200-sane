@@ -15,7 +15,7 @@ T[removed]='Ovladač hp200 byl odstraněn. Ostatní backendy SANE zůstávají b
 T[install_first]='Nejprve prosím nainstalujte backend: sudo bash install.sh'
 
 # hp200-calibrate
-T[usage]='Použití: sudo hp200-calibrate [--yes] [300|600|1200|all]...
+T[usage]='Použití: sudo hp200-calibrate [--yes] [300|600|1200|2400|all]...
   300 dpi platí i pro 75-200 dpi. Výchozí: 300.'
 T[need_root]='Jsou potřeba práva správce: sudo hp200-calibrate'
 T[place_sheet]='Položte na sklo čistý, prázdný, bílý list A4 a zavřete víko.'
@@ -32,8 +32,10 @@ T[choice_all]='Vše: 300, 600 a 1200 dpi'
 T[choice_300]='300 dpi (platí i pro 75-200 dpi)'
 T[choice_600]='600 dpi'
 T[choice_1200]='1200 dpi'
+T[choice_2400]='2400 dpi (pomalé, asi 4 minuty)'
 T[time_one]='asi 1 minuta'
 T[time_all]='asi 3 minuty'
+T[time_2400]='asi 4 minuty'
 T[prepare]='Kalibrace pro %s dpi (%s)
 
 Příprava:

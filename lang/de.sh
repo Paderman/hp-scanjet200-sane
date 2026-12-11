@@ -15,7 +15,7 @@ T[removed]='Der Treiber hp200 wurde entfernt. Andere SANE-Backends bleiben unber
 T[install_first]='Bitte zuerst das Backend installieren: sudo bash install.sh'
 
 # hp200-calibrate
-T[usage]='Aufruf: sudo hp200-calibrate [--yes] [300|600|1200|all]...
+T[usage]='Aufruf: sudo hp200-calibrate [--yes] [300|600|1200|2400|all]...
   300 dpi gilt auch für 75-200 dpi. Standard: 300.'
 T[need_root]='Dafür sind Administratorrechte nötig: sudo hp200-calibrate'
 T[place_sheet]='Ein sauberes, leeres, weißes A4-Blatt auf das Glas legen und den Deckel schließen.'
@@ -32,8 +32,10 @@ T[choice_all]='Alle: 300, 600 und 1200 dpi'
 T[choice_300]='300 dpi (gilt auch für 75-200 dpi)'
 T[choice_600]='600 dpi'
 T[choice_1200]='1200 dpi'
+T[choice_2400]='2400 dpi (langsam, etwa 4 Minuten)'
 T[time_one]='etwa 1 Minute'
 T[time_all]='etwa 3 Minuten'
+T[time_2400]='etwa 4 Minuten'
 T[prepare]='Kalibrierung für %s dpi (%s)
 
 Vorbereitung:

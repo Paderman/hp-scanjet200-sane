@@ -19,17 +19,14 @@ import tempfile
 import traceback
 import numpy as np
 from PIL import Image
-from scanjet200 import Scanner, decode, decode_strips, load_profile, calibration_path, PAGE_ROWS, VISIBLE
+from scanjet200 import Scanner, decode, decode_strips, load_profile, calibration_path, width, PAGE_ROWS, VISIBLE
 
 # hp200.c always passes the rectangle in 300 dpi pixels (HW_DPI grid) plus the
 # requested resolution. 300, 600, 1200 and 2400 dpi are hardware passes, each
 # with its own captured USB program (data/hp_<dpi>.*) and calibration-<dpi>.npz.
 # Lower resolutions downscale the 300 dpi pass, exactly like the Windows driver.
 HW_DPI = 300
-# 2400 dpi is disabled: the replay of its calibration passes stalls on
-# hardware (see README). To enable it, add 2400 here and in the resolution
-# list of hp200.c.
-NATIVE_DPI = (300, 600, 1200)  # , 2400
+NATIVE_DPI = (300, 600, 1200, 2400)
 SUPPORTED_DPI = (75, 100, 150, 200) + NATIVE_DPI
 # Pillow >= 9.1 has Image.Resampling; Ubuntu 18.04 (Pillow 5.1) has Image.LANCZOS.
 LANCZOS = getattr(Image, 'Resampling', Image).LANCZOS
@@ -68,6 +65,18 @@ def to_gray(image):
 def to_lineart(gray, threshold):
     """uint8 gray -> SANE lineart rows: 1 bit per pixel, MSB left, 1 = black."""
     return np.packbits(gray < threshold, axis=1)
+
+
+# Raw frames from this size on go to disk: /tmp is often a RAM disk (tmpfs) and
+# a 2400 dpi A4 page is about 3.5 GB.
+BIG_RAW = 512 << 20
+
+
+def temp_dir(rows, hw):
+    """Directory for the raw frame: the default (/tmp) or /var/tmp for big frames."""
+    if rows * 3 * width(hw) * 2 >= BIG_RAW and os.access('/var/tmp', os.W_OK):
+        return '/var/tmp'
+    return None
 
 
 def interrupted(signum, frame):
@@ -128,9 +137,9 @@ def main():
         scanner = Scanner()
         try:
             scanner.open()
-            with tempfile.TemporaryDirectory(prefix='hp200-sane-') as tmp:
+            rows = (y + height) * k
+            with tempfile.TemporaryDirectory(prefix='hp200-sane-', dir=temp_dir(rows, hw)) as tmp:
                 raw = Path(tmp)/'frame.raw'
-                rows = (y + height) * k
                 scanner.capture(rows, raw, dpi=hw)
                 crop = (y*k, rows, x*k, (x+width)*k)
                 out_w, out_h = out_size(width, dpi), out_size(height, dpi)

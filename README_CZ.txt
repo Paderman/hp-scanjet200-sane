@@ -10,7 +10,9 @@ FUNKCE
 - USB ID 03f0:1c05, SANE jméno hp200:usb
 - barevný RGB nebo stupně šedi, 8 nebo 16 bitů na kanál (--depth 16)
 - černobílý režim Lineart (1 bit na pixel) s nastavitelným prahem (--threshold, 0–100 %)
-- 300 dpi, plocha A4, volitelný obdélník
+- 300, 600, 1200 a 2400 dpi hardwarově, 75–200 dpi softwarově z 300 dpi;
+  plocha A4, volitelný obdélník
+- 2400 dpi je pomalé (strana A4 asi 15–20 minut); kalibrace: sudo hp200-calibrate 2400
 - kalibrace sloupců a barevných kanálů z vlastního profilu
 - předávání obrazu přes standardní SANE API, bez úprav XSane
 - zrušení pošle Pythonu SIGINT, program se pokusí vrátit hlavu domů
@@ -50,7 +52,7 @@ Až potom se data předají frontendové aplikaci. Během tohoto čekání nemus
 XSane ukazovat postup a může působit zaneprázdněně. Nezavírejte ho násilně.
 Výřez v X je softwarový; při Y se skenuje od horního okraje až ke konci
 výřezu. Preview může být stejně rychlé jako běžný sken stejné výšky.
-Není podpora jiného DPI, ADF ani neblokujícího SANE I/O. Více současných
+Není podpora ADF ani neblokujícího SANE I/O. Více současných
 otevření v jednom procesu je odmítnuto. Worker zamyká současné relace
 stejného uživatele; libusb navíc vyžaduje výhradní otevření USB rozhraní.
 Po Cancel počkejte na návrat hlavy. Nový scan může krátce hlásit obsazeno.

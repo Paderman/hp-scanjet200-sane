@@ -41,7 +41,7 @@ class BackendTests(unittest.TestCase):
  def test_gray_and_resolution_constraint(self):
   value=c.create_string_buffer(b'Gray');info=I()
   self.assertEqual(lib.sane_hp200_control_option(self.h,1,1,value,c.byref(info)),0)
-  self.assertEqual(self.setword(2,5000)[0],1200)  # snaps to the highest listed
+  self.assertEqual(self.setword(2,5000)[0],2400)  # snaps to the highest listed
   self.setword(2,300)
   self.setword(6,2*65536);p=Params()
   lib.sane_hp200_get_parameters(self.h,c.byref(p))
@@ -97,7 +97,7 @@ class BackendTests(unittest.TestCase):
 
  def test_software_resolutions(self):
   self.setword(5,40*65536);self.setword(6,30*65536)  # 474x354 px at 300 dpi
-  for dpi,size in {75:(119,89),100:(158,118),150:(237,177),200:(316,236),300:(474,354),600:(948,708),1200:(1896,1416)}.items():
+  for dpi,size in {75:(119,89),100:(158,118),150:(237,177),200:(316,236),300:(474,354),600:(948,708),1200:(1896,1416),2400:(3792,2832)}.items():
    self.assertEqual(self.setword(2,dpi),(dpi,4))  # exact, RELOAD_PARAMS only
    p=Params();lib.sane_hp200_get_parameters(self.h,c.byref(p))
    self.assertEqual((p.width,p.lines,p.bpl),size+(size[0]*3,))
@@ -107,10 +107,11 @@ class BackendTests(unittest.TestCase):
    data=bytearray();buf=c.create_string_buffer(4096);n=I()
    while lib.sane_hp200_read(self.h,buf,len(buf),c.byref(n))==0:data.extend(buf.raw[:n.value])
    self.assertEqual(len(data),p.bpl*p.lines)
-  # Unlisted values snap to the nearest listed resolution, never above 1200.
+  # Unlisted values snap to the nearest listed resolution, never above 2400.
   self.assertEqual(self.setword(2,120),(100,5))
   self.assertEqual(self.setword(2,1000),(1200,5))
-  self.assertEqual(self.setword(2,9600),(1200,5))
+  self.assertEqual(self.setword(2,2000),(2400,5))
+  self.assertEqual(self.setword(2,9600),(2400,5))
 
 class BridgeScalingTests(unittest.TestCase):
  def test_downscale_matches_backend_size(self):
@@ -124,7 +125,7 @@ class BridgeScalingTests(unittest.TestCase):
    self.assertEqual((int(out[0,0,0]),int(out[-1,-1,2])),(10,200))
    self.assertEqual(b.downscale(img[:,:,0],w,h).shape,(h,w))
   self.assertEqual(b.out_size(1,75),1)
-  self.assertEqual([b.hardware_dpi(d) for d in (75,150,300,600,1200)],[300,300,300,600,1200])
+  self.assertEqual([b.hardware_dpi(d) for d in (75,150,300,600,1200,2400)],[300,300,300,600,1200,2400])
   self.assertEqual(b.out_size(474,600),948)
 
 class DriverTests(unittest.TestCase):
@@ -168,6 +169,19 @@ class DriverTests(unittest.TestCase):
   with self.assertRaises(RuntimeError):sc.wait_reg(0x100,0x81,0x01,timeout=0)
   sizes=[];sc.bi=lambda n,t:(sizes.append(n),b'x'*min(n,384))[1]
   self.assertEqual(len(sc.read_block(512)),384);self.assertEqual(sizes,[512])
+ def test_motor_stop_wait(self):
+  """After each calibration pass (01=81) replay waits until the motor stopped."""
+  m=self.m;calls=[]
+  sc=m.Scanner.__new__(m.Scanner)
+  sc.co=lambda r,v,i,d:calls.append(('CO',bytes(d)))
+  sc.ci=lambda *a:b'\x00\x55';sc.bo=lambda d:None;sc.read_block=lambda n:b''
+  sc.wait_reg=lambda a,mask,val,timeout=60:calls.append(('WAIT',a,mask,val))
+  import time as t;sleep=t.sleep;m.time.sleep=lambda s:None
+  try:sc.replay(500,dpi=2400)
+  finally:m.time.sleep=sleep
+  stops=[i for i,c in enumerate(calls) if c==('CO',m.SCAN_STOP)]
+  self.assertEqual(len(stops),26)  # one per calibration pass
+  for i in stops:self.assertEqual(calls[i+1],('WAIT',0x101,1,0))
  def test_lines_register_patched(self):
   m=self.m
   for dpi in m.HW_DPIS:
@@ -227,6 +241,12 @@ class BridgeEndToEndTests(unittest.TestCase):
  def test_600_is_hardware_pass(self):
   calls,size=self.run_bridge([10,20,100,50,'Color',600])
   self.assertEqual(calls,[(140,600)]);self.assertEqual(size,(200,100,3,8))
+ def test_big_frames_go_to_disk(self):
+  import sys;sys.path.insert(0,str(Path('driver').resolve()))
+  import sane_bridge as b
+  self.assertIsNone(b.temp_dir(100,2400))       # 12 MB: default /tmp
+  self.assertEqual(b.temp_dir(28064,2400),'/var/tmp')  # A4 at 2400 dpi: 3.5 GB
+  self.assertIsNone(b.temp_dir(3508,300))       # A4 at 300 dpi: 54 MB
  def test_150_downscales_300_pass(self):
   calls,size=self.run_bridge([10,20,100,50,'Gray',150])
   self.assertEqual(calls,[(70,300)]);self.assertEqual(size,(50,25,1,8))

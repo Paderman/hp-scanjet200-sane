@@ -48,11 +48,7 @@ static const SANE_Device *devices[]={&device,NULL};
 static const SANE_Device *empty[]={NULL};
 static const SANE_String_Const modes[]={"Color","Gray","Lineart",NULL};
 /* First element is the list length. */
-/* 2400 dpi is disabled: the replay of its calibration passes stalls on
-   hardware (see README, "Status and limits"). To enable it, uncomment 2400
-   and raise the count in the first element from 7 to 8; also add 2400 to
-   NATIVE_DPI in driver/sane_bridge.py. */
-static const SANE_Word resolutions[]={7,75,100,150,200,300,600,1200 /* ,2400 */};
+static const SANE_Word resolutions[]={8,75,100,150,200,300,600,1200,2400};
 static const SANE_Word depths[]={2,8,16};
 static const SANE_Range xr={0,SANE_FIX(210.0),0}, yr={0,SANE_FIX(297.0),0};
 static const SANE_Range thr={0,SANE_FIX(100.0),SANE_FIX(1.0)};

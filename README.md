@@ -10,10 +10,12 @@ This is an independent experimental project, not an official HP or SANE release.
 
 ## Features
 
-- 300, 600 and 1200 dpi hardware passes, each replaying its own USB program
-  captured from the Windows driver (`driver/data/hp_<dpi>.*`). At 1200 dpi the
-  Windows driver's calibration passes are replayed too, synchronised on the
-  scanner status (a 30 mm strip takes about 50 s)
+- 300, 600, 1200 and 2400 dpi hardware passes, each replaying its own USB
+  program captured from the Windows driver (`driver/data/hp_<dpi>.*`). At 1200
+  and 2400 dpi the Windows driver's calibration passes are replayed too,
+  synchronised on the scanner status (a 30 mm strip takes about 50 s at
+  1200 dpi; at 2400 dpi the calibration passes alone take about 75 s and an
+  A4 page about 15–20 minutes)
 - 75, 100, 150 and 200 dpi are produced by downscaling the calibrated 300 dpi
   image in software (Pillow Lanczos), as the Windows driver does as well
 - RGB color and grayscale with 8 or 16 bits per channel (`--depth 16`;
@@ -107,6 +109,7 @@ desktop the same is available in a terminal:
 sudo hp200-calibrate all      # 300, 600 and 1200 dpi (about 3 minutes)
 sudo hp200-calibrate          # 300 dpi only (also used for 75–200 dpi)
 sudo hp200-calibrate 600      # 600 dpi only
+sudo hp200-calibrate 2400     # 2400 dpi (about 4 minutes, not part of "all")
 ```
 
 Two short passes per resolution measure dark and white reference. Each
@@ -141,7 +144,11 @@ Image acquisition and decoding finish before pixels reach the frontend, so
 XSane may appear busy without progress during acquisition. Preview has no
 lower-resolution hardware mode: 75–200 dpi still run the full 300 dpi pass. A Y crop captures down to the crop bottom.
 A full A4 page at 600 dpi produces about 217 MB raw data, at 1200 dpi about
-870 MB; decoding runs in strips, so memory use stays moderate.
+870 MB and at 2400 dpi about 3.5 GB; decoding runs in strips, so memory use
+stays moderate. Raw data from 512 MB on is kept in /var/tmp instead of /tmp,
+which is often a RAM disk. The image itself is large too: an A4 page at
+2400 dpi has 19888 × 28064 pixels (1.7 GB in 8 bit RGB), so select only the
+area needed.
 
 ## Status and limits
 
@@ -152,13 +159,14 @@ reported in this project. 600 dpi has been tested on hardware through
 `scanimage` (calibration and full A4 scans). With the test chart, the image
 start was aligned to the paper top and left edge within 0.05 mm at 300, 600
 and 1200 dpi (feed register 0x3d, first sensor column). 1200 dpi has been
-tested on hardware with short strips and its calibration. The scale is about 0.15 %
+tested on hardware with short strips and its calibration. 2400 dpi has been
+tested on hardware with strips up to 45 mm, its calibration and the test
+chart (image start within 0.3 mm of the paper edge, like 600 dpi). The scale is about 0.15 %
 (horizontal) and 0.27 % (vertical) short; this is not corrected.
-There is no support for ADF, 2400 dpi, nonblocking I/O or network/saned
-operation. The Windows driver scans 2400 dpi natively and its program
-(`hp_2400.*`) is included, but on hardware the replay stalls in the 25th of
-its calibration passes (the previous pass is still running), so 2400 dpi is
-not offered to SANE yet.
+There is no support for ADF, nonblocking I/O or network/saned operation.
+At 2400 dpi the motor needs about 80 ms to stop after each calibration pass;
+the replay waits for that (without the wait a later pass sometimes never
+started).
 
 ## USB captures
 
