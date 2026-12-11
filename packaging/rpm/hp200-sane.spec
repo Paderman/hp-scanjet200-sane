@@ -1,7 +1,7 @@
 # RPM package for Fedora and openSUSE.
 #   bash packaging/build-rpm.sh     (creates the source tarball, runs rpmbuild)
 Name:           hp200-sane
-Version:        0.3.1
+Version:        0.3.2
 Release:        1%{?dist}
 Summary:        SANE backend for the HP Scanjet 200 flatbed scanner
 License:        MIT
@@ -68,6 +68,9 @@ udevadm control --reload-rules >/dev/null 2>&1 || :
 %dir %{_sharedstatedir}/hp200-sane
 
 %changelog
+* Fri Dec 11 2026 hp200-sane <noreply@users.noreply.github.com> - 0.3.2-1
+- 2400 dpi
+
 * Fri Dec 11 2026 hp200-sane <noreply@users.noreply.github.com> - 0.3.1-1
 - 16 bit per channel output, Lineart mode with threshold
 
