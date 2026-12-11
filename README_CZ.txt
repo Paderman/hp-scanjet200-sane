@@ -40,6 +40,9 @@ INSTALACE V UBUNTU 18.04
    xsane hp200:usb
    Nezapínejte automatické úpravy barev při prvním porovnání s Pythonem.
    V XSane lze potom uložit JPEG/PNG/PDF podle možností aplikace.
+   Skenovací aplikace instalované jako Flatpak nebo Snap (např. Skanlite
+   z Flathubu) mají vlastní knihovny SANE a tento backend nevidí; skener
+   v nich nenajdete. Použijte balíček distribuce (sudo apt install skanlite).
 
 JAK PRACUJE
 V sane_start se nejprve dokončí fyzický průchod a kalibrované dekódování.

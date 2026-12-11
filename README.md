@@ -130,6 +130,11 @@ scanimage -d hp200:usb --mode Lineart --threshold 55 --resolution 300 --format=p
 xsane hp200:usb
 ```
 
+Scan applications installed as Flatpak or Snap (for example Skanlite from
+Flathub) bring their own SANE libraries and do not see this backend; they
+will not find the scanner. Use the distribution package instead
+(`sudo apt install skanlite`, `sudo dnf install skanlite`, ...).
+
 Use XSane as the normal user, without sudo. Disable frontend automatic color
 adjustments for the first comparison with the calibrated Python output.
 Image acquisition and decoding finish before pixels reach the frontend, so
