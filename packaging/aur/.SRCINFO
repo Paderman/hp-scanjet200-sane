@@ -1,6 +1,6 @@
 pkgbase = hp200-sane
 	pkgdesc = SANE backend for the HP Scanjet 200 flatbed scanner
-	pkgver = 0.3.3
+	pkgver = 0.3.4
 	pkgrel = 1
 	url = https://github.com/Paderman/hp-scanjet200-sane
 	install = hp200-sane.install
@@ -25,7 +25,7 @@ pkgbase = hp200-sane
 	optdepends = xsane: scanning program
 	backup = etc/sane.d/dll.d/hp200
 	backup = etc/sane.d/hp200.conf
-	source = hp200-sane-0.3.3.tar.gz::https://github.com/Paderman/hp-scanjet200-sane/archive/refs/tags/v0.3.3.tar.gz
+	source = hp200-sane-0.3.4.tar.gz::https://github.com/Paderman/hp-scanjet200-sane/archive/refs/tags/v0.3.4.tar.gz
 	sha256sums = ede3eed121186a5cb9b7372c07c188dd7c9783e4517ebbd99e13b77b7d34508d
 
 pkgname = hp200-sane
