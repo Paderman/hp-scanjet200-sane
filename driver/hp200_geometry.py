@@ -323,7 +323,18 @@ def main(argv=None):
     parser.add_argument('--auto', action='store_true',
                         help='find out how the sheet lies; prints "PLACE corner|offset|partial" as well')
     parser.add_argument('--image', help='save the greyscale strip here (numpy .npy)')
+    # Values after "--" are split off by hand: before Python 3.13, argparse
+    # does not hand them to a positional that already matched nothing.
+    argv = list(sys.argv[1:] if argv is None else argv)
+    tail = []
+    if '--' in argv:
+        tail = argv[argv.index('--') + 1:]
+        argv = argv[:argv.index('--')]
     args = parser.parse_args(argv)
+    try:
+        args.values += [float(v) for v in tail]
+    except ValueError:
+        parser.error('TOP LEFT must be numbers')
     logging.basicConfig(level=logging.WARNING, format='%(message)s')
     if args.command == 'measure':
         shown = [-1]
