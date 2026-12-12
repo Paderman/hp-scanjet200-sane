@@ -374,6 +374,76 @@ class SettingsWindowTests(unittest.TestCase):
   for k,v in self.env.items():
    if v is None:os.environ.pop(k,None)
    else:os.environ[k]=v
+ def test_geometry_progress_and_result(self):
+  import numpy as np
+  w=self.h.build_window(self.qt,'/usr/bin')
+  self.assertTrue(w.measure_button.isEnabled())
+  self.assertIn('sobald beide Messungen vorliegen',w.geo_reports['result'][1].text())
+  class Fake:
+   def __init__(self):self.data=b''
+   def readAllStandardOutput(self):
+    d,self.data=self.data,b'';return d
+  w.geo_process=Fake();w.geo_output=[];w.geo_mode='scan'
+  busy=w.geo_busy
+  w.geo_process.data=b'PROGRESS 37 100\n';w.read_geometry_output()
+  self.assertEqual((busy.maximum(),busy.value(),busy.format()),(100,37,'Scannen \u2026 37 %'))
+  w.geo_process.data=b'PROGRESS 100 100\nRESULT 13.613 16.620 -0.127\n';w.read_geometry_output()
+  self.assertEqual((busy.maximum(),busy.format()),(0,'Auswertung \u2026'))
+  self.assertEqual(w.geo_output,['RESULT 13.613 16.620 -0.127'])
+  w.geo_process=None
+  gray=np.full((532,2486),250,np.uint8)
+  # either order: first the sheet in the corner
+  w.measured_result(0,{'RESULT':[11.746,9.312,-0.2],'PLACE':'corner'},gray);w.update_geometry()
+  self.assertIn('Blatt in der Anschlagecke erkannt',w.geo_reports['scan'][0].text())
+  self.assertIn('ganz an den gegen\u00fcberliegenden Rand',w.geo_reports['scan'][1].text())
+  self.assertIn('11,75 mm',w.geo_steps['corner']['value'].text())
+  self.assertEqual(w.geo_steps['corner']['right'].currentIndex(),1)   # pictures instead of the sketch
+  self.assertIsNone(w.geo_result)
+  # then away from it
+  w.measured_result(0,{'RESULT':[13.613,16.62,-0.127],'PLACE':'offset','EDGES':[1.884,6.578,11.726,10.043]},gray)
+  w.update_geometry()
+  self.assertIn('Linie A 11,73 mm unter dem oberen, Linie B 10,04 mm',w.geo_steps['offset']['value'].text())
+  self.assertIn('Tipp',w.geo_reports['scan'][1].text())   # only the tip is left
+  self.assertIn('\u2713',w.geo_groups['scan'][0].title())
+  pics=w.geo_steps['offset']['pictures']
+  self.assertFalse(pics[0].pixmap().isNull());self.assertFalse(pics[1].pixmap().isNull())
+  self.assertLessEqual(pics[0].pixmap().height(),112)
+  d=w.zoom_picture('offset',1,show=False)   # click: large view
+  self.assertEqual(d.windowTitle(),'Linie B')
+  big=d.findChildren(self.qt[2].QLabel)[0].pixmap()
+  self.assertGreater(max(big.width(),big.height()),400)
+  self.assertIn('Vorl\u00e4ufiges Ergebnis',w.geo_reports['result'][0].text())   # one scan in the corner
+  self.assertIsNone(w.geo_result)
+  w.measured_result(0,{'RESULT':[11.746,9.312,-0.2],'PLACE':'corner'},gray)   # second one
+  text=w.geo_reports['result'][1].text()
+  self.assertIn('Oben: Der Scan beginnt genau an der Papierkante.',text)
+  self.assertIn('Links: Ein Streifen von 0,73 mm des Blattes fehlt.',text)
+  self.assertNotIn('nicht n\u00f6tig',text)
+  self.assertEqual(w.geo_result,(0.02,-0.73))
+  w.update_geometry();self.assertFalse(w.apply_button.isHidden())
+  # a failed scan keeps both results
+  w.measured_result(5,{'SKEW':[3.3]},None);w.update_geometry()
+  self.assertIn('schr\u00e4g (3,3\u00b0)',w.geo_reports['scan'][1].text())
+  self.assertEqual(w.geo_result,(0.02,-0.73))
+  # only one edge: neither placement
+  w.measured_result(0,{'RESULT':[13.0,10.0,-0.2],'PLACE':'partial','CORNER':[1.25,None]},gray)
+  self.assertIn('Blatt liegt nicht richtig',w.geo_reports['scan'][0].text())
+  self.assertIn('Oben ist die Papierkante zu sehen (1,25 mm',w.geo_reports['scan'][1].text())
+  self.assertEqual(w.geo_result,(0.02,-0.73))
+  # a second corner scan, sheet not quite flush: the smaller values count
+  w.measured_result(0,{'RESULT':[12.21,9.69,-0.1],'PLACE':'corner'},gray)
+  self.assertEqual(w.geo_corner,(11.746,9.312))
+  self.assertIn('Kleinster Wert aus 3 Messungen',w.geo_steps['corner']['value'].text())
+  self.assertEqual(w.geo_result,(0.02,-0.73))
+  self.assertEqual(w.geo_reports['scan'][1].text(),'')
+  # a better corner scan for B
+  w.measured_result(0,{'RESULT':[11.8,9.9,-0.2],'PLACE':'corner'},gray)
+  self.assertEqual(w.geo_corner,(11.746,9.312))
+  w.geo_corner=None;w.geo_corner_count=0
+  w.measured_result(0,{'RESULT':[11.746,10.0,-0.2],'PLACE':'corner'},gray)
+  self.assertIn('nicht n\u00f6tig',w.geo_reports['result'][1].text())
+  self.assertIsNone(w.geo_result);w.update_geometry();self.assertFalse(w.apply_button.isVisibleTo(w))
+  w.close()
  def rows(self,w):
   t=w.table;return [[t.topLevelItem(i).text(c) for c in (0,2,3)]+[t.topLevelItem(i).checkState(0).name]
                     for i in range(t.topLevelItemCount())]
@@ -424,6 +494,162 @@ class SettingsWindowTests(unittest.TestCase):
   self.assertEqual([b.plural(n,'en') for n in (0,1,2)],['other','one','other'])
   self.assertEqual(h.version(),(Path('VERSION').read_text().strip()))
 
+class GeometryTests(unittest.TestCase):
+ """Correction of the image start, analysis of the geometry test chart."""
+ @classmethod
+ def setUpClass(cls):
+  import sys
+  sys.path.insert(0,str(Path('driver').resolve()))
+  import scanjet200 as s, hp200_geometry as g, sane_bridge as b
+  cls.s,cls.g,cls.b=s,g,b
+ def tearDown(self):
+  self.s.set_geometry(0,0)
+ def test_set_geometry(self):
+  s=self.s
+  s.set_geometry(-0.3,0.25)
+  self.assertEqual(s.FEED,{300:450,600:391,1200:458,2400:458})
+  self.assertEqual(s.X_OFFSET,{300:23,600:48,1200:94,2400:188})
+  s.set_geometry(0,0);self.assertEqual(s.FEED,s.BASE_FEED);self.assertEqual(s.X_OFFSET,s.BASE_X_OFFSET)
+  low,high=s.geometry_range();self.assertAlmostEqual(low,-20*25.4/300);self.assertEqual(high,3.0)
+  for bad in ((3.5,0),(0,-2),(float('nan'),0)):
+   with self.assertRaises(ValueError):s.set_geometry(*bad)
+ def test_save_read_apply(self):
+  import os,tempfile
+  with tempfile.TemporaryDirectory() as d:
+   old=os.environ.get('HP200_CALIBRATION_DIR');os.environ['HP200_CALIBRATION_DIR']=d
+   try:
+    self.assertEqual(self.b.read_geometry(),(0.0,0.0))
+    self.g.main(['save','--dir',d,'--','-0.5','1.25'])
+    self.assertEqual(self.b.read_geometry(),(-0.5,1.25))
+    self.b.apply_geometry();self.assertEqual(self.s.FEED[300],464-24)
+    with self.assertRaises(ValueError):self.g.main(['save','--dir',d,'--','5','0'])
+    self.assertEqual(self.b.read_geometry(),(-0.5,1.25))  # unchanged
+    (Path(d)/'geometry.conf').write_text('top-mm 9\n')  # invalid: ignored with a warning
+    with self.assertLogs(level='WARNING'):self.b.apply_geometry()
+    self.assertEqual(self.s.FEED,self.s.BASE_FEED)
+    self.g.main(['reset','--dir',d]);self.assertFalse((Path(d)/'geometry.conf').exists())
+   finally:
+    if old is None:os.environ.pop('HP200_CALIBRATION_DIR')
+    else:os.environ['HP200_CALIBRATION_DIR']=old
+ def test_deviation_and_correction(self):
+  g=self.g
+  dev=g.deviation(11.85,11.71,12.0,12.0)
+  self.assertAlmostEqual(dev[0],0.15);self.assertAlmostEqual(dev[1],0.29)
+  self.assertEqual(g.corrected((0,0),dev),(-0.15,-0.29))
+  self.assertEqual(g.corrected((0.5,0),(-4,-4)),(3.0,3.0))   # limited
+  self.assertEqual(g.corrected((0,0),(0,5))[1],round(self.s.geometry_range()[0],2))
+
+@unittest.skipUnless(qt_available(),'Qt for Python (PySide6/PyQt6) not installed')
+class ChartTests(unittest.TestCase):
+ """The printed chart, rendered at 300 dpi and cut like a scan, is measured back."""
+ @classmethod
+ def setUpClass(cls):
+  import os,sys
+  os.environ.setdefault('QT_QPA_PLATFORM','offscreen')
+  sys.path.insert(0,str(Path('driver').resolve()))
+  import hp200_settings as h, hp200_geometry as g
+  cls.h,cls.g=h,g;cls.qt=h.load_qt()
+  cls.app=cls.qt[2].QApplication.instance() or cls.qt[2].QApplication([])
+  QtGui=cls.qt[1]
+  img=QtGui.QImage(2480,3508,QtGui.QImage.Format.Format_Grayscale8)
+  img.setDotsPerMeterX(round(300/0.0254));img.setDotsPerMeterY(round(300/0.0254));img.fill(255)
+  for lang in ('de','cs','en'):  # every language: no text may disturb the lines
+   os.environ['HP200_LANG']=lang
+   h.draw_chart(cls.qt,img)
+  os.environ.pop('HP200_LANG')
+  import numpy as np
+  ptr=img.constBits()
+  cls.page=np.frombuffer(ptr,np.uint8,img.sizeInBytes()).reshape(3508,img.bytesPerLine())[:,:2480].copy()
+ def scan(self,top_mm,left_mm):
+  """Like the scanner: the image starts top_mm/left_mm into the sheet (negative: beyond it)."""
+  import numpy as np
+  px=300/25.4;page=np.pad(self.page,((120,0),(120,0)),constant_values=230)  # glass/lid beyond the sheet
+  y,x=120+round(top_mm*px),120+round(left_mm*px)
+  return page[y:y+532,x:x+2486]
+ def test_measured_back(self):
+  for top,left in ((0,0),(0.85,-0.6),(-1.5,2.0)):
+   a,b,skew=self.g.analyse(self.scan(top,left))
+   dev=self.g.deviation(a,b,12.0,12.0)
+   self.assertAlmostEqual(dev[0],round(top*300/25.4)*25.4/300,delta=0.05)
+   self.assertAlmostEqual(dev[1],round(left*300/25.4)*25.4/300,delta=0.05)
+   self.assertAlmostEqual(skew,0,delta=0.05)
+ def test_print_ignores_dialog_margins(self):
+  """The print dialog sets margins of 0.17 in and turns full page off: the lines stay at 12 mm."""
+  import tempfile,subprocess,numpy as np
+  QtCore,QtGui,QtW=self.qt;P=self.h.load_print_support()
+  w=self.h.build_window(self.qt,'/usr/bin')
+  with tempfile.TemporaryDirectory() as d:
+   out=str(Path(d)/'chart.pdf')
+   class Dialog:
+    def __init__(self,printer,parent):self.printer=printer
+    def exec(self):
+     self.printer.setOutputFormat(P.QPrinter.OutputFormat.PdfFormat);self.printer.setOutputFileName(out)
+     self.printer.setPageMargins(QtCore.QMarginsF(12.24,12.24,12.24,12.24),QtGui.QPageLayout.Unit.Point)
+     self.printer.setFullPage(False)
+     return QtW.QDialog.DialogCode.Accepted
+   w.print_chart(Dialog)
+   try:subprocess.run(['pdftoppm','-r','300','-gray','-singlefile',out,str(Path(d)/'p')],check=True)
+   except FileNotFoundError:self.skipTest('pdftoppm not installed')
+   try:from PIL import Image
+   except ImportError:self.skipTest('Pillow not installed')
+   page=np.asarray(Image.open(str(Path(d)/'p.pgm')))
+  a,b,skew=self.g.analyse(page[:532,:2486])
+  self.assertAlmostEqual(a,12.0,delta=0.1);self.assertAlmostEqual(b,12.0,delta=0.1)
+  w.close()
+ def test_chart_page_is_full_page(self):
+  """A printer keeps its minimum margins unless the layout is in full page mode."""
+  QtCore,QtGui,QtW=self.qt;P=self.h.load_print_support()
+  w=self.h.build_window(self.qt,'/usr/bin')
+  pr=P.QPrinter(P.QPrinter.PrinterMode.HighResolution)
+  w.chart_device_page(pr)
+  self.assertTrue(pr.fullPage())
+  self.assertEqual(pr.pageLayout().mode(),QtGui.QPageLayout.Mode.FullPageMode)
+  self.assertEqual(pr.pageLayout().paintRect(QtGui.QPageLayout.Unit.Millimeter).topLeft(),QtCore.QPointF(0,0))
+  w.close()
+ def linear(self,top_mm,left_mm):
+  """Brightness without clipping like the scanner: lid 0.92, paper 1."""
+  import numpy as np
+  px=300/25.4;page=np.pad(self.page.astype(np.float32)/255,((120,0),(120,0)),constant_values=0.92)
+  y,x=120+round(top_mm*px),120+round(left_mm*px)
+  return page[y:y+532,x:x+2486]
+ def test_paper_edges(self):
+  import numpy as np
+  for top,left in ((-1.9,-6.5),(-1.0,-3.0)):  # sheet away from the corner
+   gray=self.scan(top,left);r=self.g.analyse_edges(gray,self.linear(top,left))
+   step=25.4/300
+   self.assertAlmostEqual(r['edge_top'],round(-top*300/25.4)*step,delta=0.05)
+   self.assertAlmostEqual(r['edge_left'],round(-left*300/25.4)*step,delta=0.05)
+   self.assertAlmostEqual(r['paper_a'],12.0,delta=0.05);self.assertAlmostEqual(r['paper_b'],12.0,delta=0.05)
+  with self.assertRaises(self.g.EdgeError):   # in the corner: no edge in the image
+   self.g.analyse_edges(self.scan(0.2,0.3),self.linear(0.2,0.3))
+  self.assertEqual(self.g.corner_edges(self.scan(0.2,0.3),self.linear(0.2,0.3),12.0-0.2),(None,None))
+  top,left=self.g.corner_edges(self.scan(-1.5,0.3),self.linear(-1.5,0.3),13.5)   # 1.5 mm away at the top
+  self.assertAlmostEqual(top,round(1.5*300/25.4)*25.4/300,delta=0.05);self.assertIsNone(left)
+ def test_skewed_sheet(self):
+  """A sheet 3 degrees askew is reported as askew, not as "chart not found"."""
+  import numpy as np
+  from PIL import Image
+  page=np.pad(self.page,((300,0),(300,0)),constant_values=230)
+  turned=np.asarray(Image.fromarray(page).rotate(3,resample=Image.BILINEAR,fillcolor=230,center=(300,300)))
+  with self.assertRaises(self.g.SkewError) as caught:self.g.analyse(turned[300-20:300-20+532,300-60:300-60+2486].copy())
+  self.assertAlmostEqual(abs(caught.exception.angle),3.0,delta=0.2)
+  a,b,skew=self.g.analyse(self.scan(0.2,0.3))   # straight: as before
+  self.assertAlmostEqual(skew,0,delta=0.05)
+ def test_wrong_way_round(self):
+  import numpy as np
+  with self.assertRaises(self.g.ChartError):self.g.analyse(np.full((532,2486),250,np.uint8))
+  with self.assertRaises(self.g.ChartError):self.g.analyse(self.page[::-1,::-1][:532,:2486].copy())
+ def test_result_texts(self):
+  import os
+  os.environ['HP200_LANG']='de'
+  try:
+   fmt=lambda v:('%.2f'%v).replace('.',',')
+   self.assertEqual(self.h.geometry_texts((0.15,-0.3),fmt),
+    ['Oben: Ein Streifen von 0,15 mm des Blattes fehlt.','Links: 0,30 mm über die Papierkante hinaus werden mitgescannt.'])
+   self.assertEqual(self.h.geometry_texts((0.01,0),fmt)[0],'Oben: Der Scan beginnt genau an der Papierkante.')
+  finally:
+   os.environ.pop('HP200_LANG')
+
 class InstallTests(unittest.TestCase):
  """make install into a DESTDIR; menu entry, polkit rule and calibration tools."""
  def test_install_tree(self):
@@ -435,7 +661,7 @@ class InstallTests(unittest.TestCase):
    try:
     t=Path(d)
     for f in ('usr/bin/hp200-calibrate','usr/bin/hp200-calibrate-gui','usr/bin/hp200-settings',
-              'usr/share/hp200-sane/hp200_settings.py','usr/share/hp200-sane/VERSION',
+              'usr/share/hp200-sane/hp200_settings.py','usr/share/hp200-sane/hp200_geometry.py','usr/share/hp200-sane/VERSION',
               'usr/share/applications/hp200-calibrate.desktop',
               'usr/share/polkit-1/actions/io.github.hp200sane.calibrate.policy','usr/share/hp200-sane/sane_bridge.py',
               'usr/share/hp200-sane/lang.sh','usr/share/hp200-sane/data/hp_1200.txt','usr/lib/sane/libsane-hp200.so.1',

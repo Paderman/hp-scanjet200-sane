@@ -39,7 +39,7 @@ install: all
 	install -d -m 755 $(DESTDIR)$(DATADIR)/data $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(BINDIR) $(DESTDIR)$(APPDIR) \
 	  $(DESTDIR)$(SANE_LIBDIR) $(DESTDIR)$(SANE_CONFDIR)/dll.d $(DESTDIR)$(UDEVDIR) \
 	  $(DESTDIR)$(POLKITDIR) $(DESTDIR)$(STATEDIR)
-	install -m 644 driver/scanjet200.py driver/sane_bridge.py driver/hp200_settings.py lang.sh \
+	install -m 644 driver/scanjet200.py driver/sane_bridge.py driver/hp200_settings.py driver/hp200_geometry.py lang.sh \
 	  LICENSE UPSTREAM.txt VERSION \
 	  $(DESTDIR)$(DATADIR)/
 	install -m 644 lang/*.sh $(DESTDIR)$(DATADIR)/lang/
@@ -72,12 +72,12 @@ uninstall:
 	  $(DESTDIR)$(BINDIR)/hp200-settings $(DESTDIR)$(APPDIR)/hp200-calibrate.desktop \
 	  $(DESTDIR)$(POLKITDIR)/io.github.hp200sane.calibrate.policy
 	rm -f $(DESTDIR)$(DATADIR)/scanjet200.py $(DESTDIR)$(DATADIR)/sane_bridge.py \
-	  $(DESTDIR)$(DATADIR)/hp200_settings.py $(DESTDIR)$(DATADIR)/VERSION \
+	  $(DESTDIR)$(DATADIR)/hp200_settings.py $(DESTDIR)$(DATADIR)/hp200_geometry.py $(DESTDIR)$(DATADIR)/VERSION \
 	  $(DESTDIR)$(DATADIR)/lang.sh $(DESTDIR)$(DATADIR)/LICENSE $(DESTDIR)$(DATADIR)/UPSTREAM.txt \
 	  $(DESTDIR)$(DATADIR)/data/boot.json $(DESTDIR)$(DATADIR)/data/hp_*.txt \
 	  $(DESTDIR)$(DATADIR)/data/hp_*.bin $(DESTDIR)$(DATADIR)/lang/*.sh
 	rm -f $(DESTDIR)$(DATADIR)/__pycache__/scanjet200.*.pyc $(DESTDIR)$(DATADIR)/__pycache__/sane_bridge.*.pyc \
-	  $(DESTDIR)$(DATADIR)/__pycache__/hp200_settings.*.pyc
+	  $(DESTDIR)$(DATADIR)/__pycache__/hp200_settings.*.pyc $(DESTDIR)$(DATADIR)/__pycache__/hp200_geometry.*.pyc
 	-rmdir $(DESTDIR)$(DATADIR)/__pycache__ $(DESTDIR)$(DATADIR)/data \
 	  $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(DATADIR) 2>/dev/null
 

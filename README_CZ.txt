@@ -22,6 +22,14 @@ FUNKCE
   položka nabídky „HP Scanjet 200“ → karta „Připomenutí“,
   pro všechny uživatele v /etc/sane.d/hp200.conf:
   calibration-max-age 180 (dní, 0 = vypnuto)
+- kontrola zarovnání (volitelná): chybí-li u horního nebo levého okraje pruh
+  nebo je tam vidět okraj, karta „Zarovnání“ položky nabídky „HP Scanjet 200“
+  vytiskne testovací list v jazyce uživatele; list se naskenuje dvakrát
+  v libovolném pořadí (s odstupem od dorazového rohu, kdy skener vidí okraje
+  papíru, a v rohu; program pozná, jak list leží),
+  bez pravítka, a uloží korekci zařízení
+  (/var/lib/hp200-sane/geometry.conf, platí pro všechna rozlišení);
+  bez plochy: sudo hp200-calibrate geometry NAHOŘE VLEVO | geometry reset
 - předávání obrazu přes standardní SANE API, bez úprav XSane
 - zrušení pošle Pythonu SIGINT, program se pokusí vrátit hlavu domů
 

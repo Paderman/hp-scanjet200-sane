@@ -3,6 +3,10 @@
 # for one or more hardware resolutions.
 #
 #   sudo hp200-calibrate [--yes] [300|600|1200|2400|all]...
+#   sudo hp200-calibrate geometry TOP LEFT | geometry reset
+#
+# "geometry" stores the image start correction of this device in mm, as
+# measured with the test chart of the menu entry "HP Scanjet 200".
 #
 # Installed by "make install", which fills in the @...@ placeholders.
 set -euo pipefail
@@ -16,6 +20,28 @@ for arg; do
  [[ $arg == --lang=* ]] && HP200_LANG=${arg#--lang=}
 done
 . "$DATADIR/lang.sh"
+
+# --- Geometry correction ----------------------------------------------------
+args=()
+for arg; do [[ $arg == --lang=* ]] || args+=("$arg"); done
+if [[ ${args[0]:-} == geometry ]]; then
+ if (( EUID != 0 )); then
+  msg need_root >&2
+  exit 1
+ fi
+ install -d -m 755 "$STATEDIR"
+ if [[ ${args[1]:-} == reset && ${#args[@]} -eq 2 ]]; then
+  PYTHONDONTWRITEBYTECODE=1 "$PYTHON" "$DATADIR/hp200_geometry.py" reset --dir "$STATEDIR"
+  msg geo_reset_done
+ elif (( ${#args[@]} == 3 )); then
+  PYTHONDONTWRITEBYTECODE=1 "$PYTHON" "$DATADIR/hp200_geometry.py" save --dir "$STATEDIR" -- "${args[1]}" "${args[2]}"
+  msg geo_saved "${args[1]}" "${args[2]}"
+ else
+  msg usage >&2
+  exit 2
+ fi
+ exit 0
+fi
 
 # --- Arguments --------------------------------------------------------------
 ask=1        # wait for Enter before the first pass

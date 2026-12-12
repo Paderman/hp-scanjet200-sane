@@ -32,6 +32,33 @@ FEED = {300: 464, 600: 405, 1200: 472, 2400: 472}
 # 1200: measured (line B at 11.94 mm with 85); 2400: still to be checked.
 X_OFFSET = {300: 20, 600: 42, 1200: 82, 2400: 164}
 STRIP = 256  # rows decoded at once, bounds memory use at high resolutions
+# Per-device geometry correction (set_geometry): feed steps are 1/1200 inch.
+FEED_STEP_MM = 25.4 / 1200
+GEOMETRY_LIMIT_MM = 3.0
+BASE_FEED, BASE_X_OFFSET = dict(FEED), dict(X_OFFSET)
+
+
+def geometry_range():
+    """(lowest, highest) left correction in mm the spare sensor columns allow
+    at every resolution, limited to GEOMETRY_LIMIT_MM."""
+    low = max(-BASE_X_OFFSET[d] * 25.4 / d for d in HW_DPIS)
+    high = min((width(d) - visible(d) - BASE_X_OFFSET[d]) * 25.4 / d for d in HW_DPIS)
+    return max(low, -GEOMETRY_LIMIT_MM), min(high, GEOMETRY_LIMIT_MM)
+
+
+def set_geometry(top_mm=0.0, left_mm=0.0):
+    """Shift the image start of this device: positive top_mm starts further
+    down the page, positive left_mm further right. Measured with the
+    geometry test chart (hp200_geometry.py); 0, 0 is the measured default."""
+    import math
+    low, high = geometry_range()
+    if not (math.isfinite(top_mm) and abs(top_mm) <= GEOMETRY_LIMIT_MM):
+        raise ValueError('Top correction out of range: %r mm' % (top_mm,))
+    if not (math.isfinite(left_mm) and low - 1e-9 <= left_mm <= high + 1e-9):
+        raise ValueError('Left correction out of range: %r mm' % (left_mm,))
+    for d in HW_DPIS:
+        FEED[d] = BASE_FEED[d] + int(round(top_mm / FEED_STEP_MM))
+        X_OFFSET[d] = min(max(0, BASE_X_OFFSET[d] + int(round(left_mm * d / 25.4))), width(d) - visible(d))
 
 
 def check_dpi(dpi):
@@ -288,7 +315,8 @@ class Scanner:
         if not self.home():
             raise RuntimeError('Carriage did not return home; disconnect USB before next test')
 
-    def capture(self, rows, path, lamp_off=False, dpi=300):
+    def capture(self, rows, path, lamp_off=False, dpi=300, progress=None):
+        """Scan rows to path; progress(received, expected) after each chunk."""
         # Do not change boot registers while a previous pass is moving.
         status = self.reg(0x101)
         if status & 1 and not self.home():
@@ -317,6 +345,8 @@ class Scanner:
                         received += len(data)
                         remaining -= len(data)
                     LOG.info('Capture %d/%d bytes (%.0f%%)', received, expected, received * 100 / expected)
+                    if progress is not None:
+                        progress(received, expected)
         finally:
             if started:
                 try:

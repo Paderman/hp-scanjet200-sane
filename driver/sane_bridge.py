@@ -24,7 +24,7 @@ import traceback
 import numpy as np
 from PIL import Image
 from scanjet200 import (Scanner, decode, decode_strips, load_profile, calibration_path, profile_created,
-                        width, PAGE_ROWS, VISIBLE)
+                        set_geometry, width, PAGE_ROWS, VISIBLE)
 
 # hp200.c always passes the rectangle in 300 dpi pixels (HW_DPI grid) plus the
 # requested resolution. 300, 600, 1200 and 2400 dpi are hardware passes, each
@@ -93,7 +93,34 @@ def interrupted(signum, frame):
 
 # Calibration profiles: written by hp200-calibrate to /var/lib/hp200-sane;
 # installations before that kept them next to this script.
-PROFILE_DIRS = ('/var/lib/hp200-sane', str(Path(__file__).resolve().parent))
+STATE_DIR = '/var/lib/hp200-sane'  # written by hp200-calibrate
+PROFILE_DIRS = (STATE_DIR, str(Path(__file__).resolve().parent))
+
+
+GEOMETRY = 'geometry.conf'
+
+
+def geometry_path():
+    """Where hp200-calibrate geometry stores the correction (next to the profiles)."""
+    return Path(os.environ.get('HP200_CALIBRATION_DIR') or STATE_DIR) / GEOMETRY
+
+
+def read_geometry():
+    """(top_mm, left_mm) correction of this device, (0, 0) without one."""
+    path = geometry_path()
+    if not path.is_file():
+        return 0.0, 0.0
+    settings = read_config(path)
+    return float(settings.get('top-mm', 0)), float(settings.get('left-mm', 0))
+
+
+def apply_geometry():
+    """Use the stored correction; an unreadable or invalid file is ignored."""
+    try:
+        set_geometry(*read_geometry())
+    except (OSError, ValueError) as error:
+        logging.warning('Geometry correction %s ignored: %s', geometry_path(), error)
+        set_geometry(0, 0)
 
 
 def find_profile(hw):
@@ -299,6 +326,7 @@ def main():
     k = hw // HW_DPI  # 300 dpi grid -> hardware pixels
     profile = find_profile(hw)
     load_profile(profile, hw)  # validate before moving the head
+    apply_geometry()
     try:
         remind_old_profile(profile, hw)
     except Exception:  # a reminder must never stop a scan

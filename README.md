@@ -137,6 +137,30 @@ is set in `/etc/sane.d/hp200.conf` (package updates keep a changed file):
 calibration-max-age 180    # days; 0 turns the reminder off
 ```
 
+### Alignment check (optional)
+
+The image start (top and left paper edge) was measured on one scanner. If
+another device cuts off a strip at the top or left edge, or shows a margin
+there, the tab *Alignment* of the menu entry **HP Scanjet 200** corrects it.
+Print the test chart in your language (A4, actual size 100 %) and scan it
+twice with *Measure*, face down with the triangle towards the scanner
+corner, in either order; the program tells from the paper edges in the image
+how the sheet lies:
+
+- pushed all the way against the opposite edge of the glass, so a gap remains
+  at the corner: the scanner sees the paper edges and measures where the
+  printer put lines A and B. No ruler is needed;
+- flush in the corner: where the lines appear now shows where the image
+  starts.
+
+The window shows both scans as pictures with the distances, the deviation,
+and stores a correction for the device (administrator password) in
+`/var/lib/hp200-sane/geometry.conf`; it applies to all resolutions. The
+paper edges are found to about 0.1 mm, so deviations below 0.2 mm need no
+correction. Without a desktop:
+`sudo hp200-calibrate geometry TOP LEFT` (mm, positive: the image starts
+further into the sheet) and `sudo hp200-calibrate geometry reset`.
+
 ## First scan
 
 Replace the white reference with your document, close the lid, then:

@@ -8,7 +8,7 @@ case "$1" in
 esac
 if [ "$1" = purge ]; then
  # The calibration belongs to the scanner; only purge removes it.
- rm -f /var/lib/hp200-sane/calibration-*.npz
+ rm -f /var/lib/hp200-sane/calibration-*.npz /var/lib/hp200-sane/geometry.conf
  rmdir /var/lib/hp200-sane 2>/dev/null || true
 fi
 if command -v udevadm >/dev/null 2>&1; then
