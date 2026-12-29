@@ -8,7 +8,7 @@ T[build_deps]='Nejprve prosím nainstalujte překladač C, pkg-config, vývojov�
 Debian/Ubuntu: sudo apt install build-essential pkg-config libsane-dev libusb-1.0-0-dev sane-utils'
 T[data_ok]='Python a programová data skeneru jsou v pořádku.'
 T[installed]='Nainstalováno. Jednou proveďte kalibraci s bílým listem A4:
-  položka nabídky „HP Scanjet 200“  nebo  sudo hp200-calibrate all'
+  položka nabídky „HP Scanjet 200/300“  nebo  sudo hp200-calibrate all'
 T[reconnect]='Pokud byl skener během instalace připojen, odpojte ho prosím a znovu připojte.'
 T[profiles_kept]='Kalibrační profily zůstávají v /var/lib/hp200-sane (--purge je odstraní).'
 T[removed]='Ovladač hp200 byl odstraněn. Ostatní backendy SANE zůstávají beze změny.'
@@ -26,7 +26,7 @@ T[calibrating]='Kalibrace pro %s dpi ...'
 T[cal_done]='Kalibrace uložena (%s dpi). Nyní můžete skenovat, např. v Skanlite, XSane nebo Simple Scan.'
 
 # hp200-calibrate-gui (položka nabídky)
-T[title]='Kalibrovat HP Scanjet 200'
+T[title]='Kalibrovat HP Scanjet 200/300'
 T[choose]='Které rozlišení se má kalibrovat?'
 T[resolution]='Rozlišení'
 T[choice_all]='Vše: 300, 600 a 1200 dpi'
@@ -71,11 +71,11 @@ T[every_0]='Nikdy'
 T[reminder_saved]='Připomenutí nové kalibrace: %s.'
 
 # sane_bridge.py (připomenutí při skenování)
-T[old_profile_title]='HP Scanjet 200: kalibrace je stará'
-T[old_profile]='Kalibrace pro %s dpi je %s stará. Pro věrné barvy proveďte novou kalibraci s čistým bílým listem A4: položka nabídky „HP Scanjet 200“ nebo sudo hp200-calibrate %s.'
+T[old_profile_title]='HP Scanjet 200/300: kalibrace je stará'
+T[old_profile]='Kalibrace pro %s dpi je %s stará. Pro věrné barvy proveďte novou kalibraci s čistým bílým listem A4: položka nabídky „HP Scanjet 200/300“ nebo sudo hp200-calibrate %s.'
 
-# hp200_settings.py (okno položky nabídky „HP Scanjet 200“)
-T[ui_window_title]='HP Scanjet 200'
+# hp200_settings.py (okno položky nabídky „HP Scanjet 200/300“)
+T[ui_window_title]='HP Scanjet 200/300'
 T[ui_tab_calibration]='Kalibrace'
 T[ui_tab_reminder]='Připomenutí'
 T[ui_tab_info]='Informace'
@@ -97,7 +97,7 @@ T[ui_reminder_intro]='Lampa skeneru pomalu stárne. Je-li kalibrační profil st
 T[ui_reminder_scope]='Nastavení platí pro tento uživatelský účet a ukládá se do %s. Výchozí hodnota pro všechny uživatele se nastavuje v %s.'
 T[ui_check_again]='Znovu zkontrolovat'
 T[ui_info_version]='hp200-sane verze %s'
-T[ui_info_scanner_ok]='Skener: připojen (USB 03f0:1c05).'
+T[ui_info_scanner_ok]='Skener: připojen.'
 T[ui_info_scanner_missing]='Skener: nenalezen. Připojte jej prosím přes USB.'
 T[ui_info_backend]='Název zařízení SANE: hp200:usb'
 T[ui_info_profiles]='Kalibrační profily: %s'
@@ -143,7 +143,7 @@ T[geo_current]='Aktuální korekce: nahoře %s mm, vlevo %s mm.'
 T[geo_current_none]='Aktuální korekce: žádná (výchozí hodnoty).'
 T[geo_saved]='Korekce zarovnání uložena: nahoře %s mm, vlevo %s mm.'
 T[geo_reset_done]='Korekce zarovnání odstraněna; opět platí výchozí hodnoty.'
-T[chart_title]='HP Scanjet 200 – testovací list zarovnání'
+T[chart_title]='HP Scanjet 200/300 – testovací list zarovnání'
 T[chart_corner]='Roh skeneru'
 T[chart_print]='Tiskněte na A4 ve skutečné velikosti (100 %%), ne „Přizpůsobit stránce“. Nepřekládejte.'
 
@@ -182,6 +182,6 @@ T[geo_next_offset]='Nyní posuňte list úplně k protějšímu okraji skla a zn
 T[geo_corner_best]='Nejmenší hodnota z %d měření v rohu.'
 T[geo_corner_again]='Tip: pro přesnější výsledek list znovu zarovnejte do rohu a ještě jednou stiskněte „Měřit“. Neleží-li list úplně u dorazu, hodnoty se zvětší; proto se počítá nejmenší.'
 T[geo_result_wait]='Výsledek se zobrazí, jakmile budou obě měření hotová.'
-T[chart_step1]='1. Položte list potištěnou stranou dolů, trojúhelníkem zarovnaný do dorazového rohu, zavřete víko a v položce nabídky „HP Scanjet 200“, karta „Zarovnání“, stiskněte „Měřit“.'
+T[chart_step1]='1. Položte list potištěnou stranou dolů, trojúhelníkem zarovnaný do dorazového rohu, zavřete víko a v položce nabídky „HP Scanjet 200/300“, karta „Zarovnání“, stiskněte „Měřit“.'
 T[chart_step2]='2. Posuňte list úplně k protějšímu okraji skla, aby u dorazového rohu zůstala mezera, a znovu stiskněte „Měřit“. Na pořadí nezáleží.'
 T[chart_ruler]='Pravítko není potřeba: skener sám změří, kam tiskárna umístila čáry A a B.'

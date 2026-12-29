@@ -132,7 +132,7 @@ def find_profile(hw):
         if profile.exists():
             return profile
     raise RuntimeError('No calibration for %d dpi: run "sudo hp200-calibrate %d" or the '
-                       'menu entry "Calibrate HP Scanjet 200" first' % (hw, hw))
+                       'menu entry "Calibrate HP Scanjet 200/300" first' % (hw, hw))
 
 
 # --- Reminder for old calibration profiles ----------------------------------
@@ -239,7 +239,7 @@ def notify(title, text):
     """Desktop notification; never blocks and never writes to stdout (the pixel pipe)."""
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')) or not shutil.which('notify-send'):
         return
-    subprocess.Popen(['notify-send', '--app-name=HP Scanjet 200', '--icon=scanner', title, text],
+    subprocess.Popen(['notify-send', '--app-name=HP Scanjet 200/300', '--icon=scanner', title, text],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
 
@@ -274,7 +274,7 @@ def save_user_max_age(days):
     """Store the reminder time for this user (menu entry, no password)."""
     path = user_config()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text('# HP Scanjet 200: set with the menu entry, see /etc/sane.d/hp200.conf.\n'
+    path.write_text('# HP Scanjet 200/300: set with the menu entry, see /etc/sane.d/hp200.conf.\n'
                     'calibration-max-age %d\n' % max(0, int(days)))
     return path
 

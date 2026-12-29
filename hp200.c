@@ -60,7 +60,9 @@ static int available(void) {
  if(libusb_init(&ctx)) return 0;
  ssize_t n=libusb_get_device_list(ctx,&list);
  for(ssize_t i=0;i<n;i++) { struct libusb_device_descriptor d;
-  if(!libusb_get_device_descriptor(list[i],&d) && d.idVendor==0x03f0 && d.idProduct==0x1c05) {found=1;break;}}
+  if(!libusb_get_device_descriptor(list[i],&d) && d.idVendor==0x03f0) {
+   if(d.idProduct==0x1c05){device.model="Scanjet 200 (experimental)";found=1;break;}
+   if(d.idProduct==0x1d05){device.model="Scanjet 300 (experimental)";found=1;break;}}}
  if(list) libusb_free_device_list(list,1);
  libusb_exit(ctx); return found;
 #endif

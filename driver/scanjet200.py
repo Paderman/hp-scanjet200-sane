@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Experimental Linux port of kropochev/scanjet200 (MIT), Python >=3.6.
-Only HP 03f0:1c05, hardware passes 300, 600, 1200 and 2400 dpi (captured
-programs data/hp_<dpi>.txt/.bin). Not a SANE backend.
+HP Scanjet 200 (03f0:1c05) and Scanjet 300 (03f0:1d05), hardware passes 300,
+600, 1200 and 2400 dpi (captured programs data/hp_<dpi>.txt/.bin, for the
+Scanjet 300 in data/300). Not a SANE backend.
 """
 import argparse
 import json
@@ -37,6 +38,34 @@ FEED_STEP_MM = 25.4 / 1200
 GEOMETRY_LIMIT_MM = 3.0
 BASE_FEED, BASE_X_OFFSET = dict(FEED), dict(X_OFFSET)
 
+# Models by USB product ID. Both have the same chip, motor tables and line
+# format. The Scanjet 300 programs start with the complete setup, so no boot
+# registers are needed; data/300/hp_init is the start-up after plugging in.
+# Its feed values: 300 dpi as the Windows driver (547), the others aligned to
+# it with the test chart (Windows: 493 at 600, 556 at 1200 dpi).
+VENDOR = 0x03f0
+MODELS = {
+    0x1c05: {'name': 'HP Scanjet 200', 'data': DATA,
+             'feed': dict(FEED), 'x_offset': dict(X_OFFSET)},
+    0x1d05: {'name': 'HP Scanjet 300', 'data': DATA / '300',
+             'feed': {300: 547, 600: 488, 1200: 564, 2400: 561},
+             'x_offset': {300: 20, 600: 40, 1200: 82, 2400: 164}},
+}
+SCANJET_300 = 0x1d05
+model = 0x1c05
+geometry = (0.0, 0.0)
+
+
+def select_model(product):
+    """Use the programs and the geometry of a model (USB product ID); a
+    correction given to set_geometry() before stays in effect."""
+    global model
+    values = MODELS[product]
+    model = product
+    BASE_FEED.update(values['feed'])
+    BASE_X_OFFSET.update(values['x_offset'])
+    set_geometry(*geometry)
+
 
 def geometry_range():
     """(lowest, highest) left correction in mm the spare sensor columns allow
@@ -50,12 +79,13 @@ def set_geometry(top_mm=0.0, left_mm=0.0):
     """Shift the image start of this device: positive top_mm starts further
     down the page, positive left_mm further right. Measured with the
     geometry test chart (hp200_geometry.py); 0, 0 is the measured default."""
-    import math
+    global geometry
     low, high = geometry_range()
     if not (math.isfinite(top_mm) and abs(top_mm) <= GEOMETRY_LIMIT_MM):
         raise ValueError('Top correction out of range: %r mm' % (top_mm,))
     if not (math.isfinite(left_mm) and low - 1e-9 <= left_mm <= high + 1e-9):
         raise ValueError('Left correction out of range: %r mm' % (left_mm,))
+    geometry = (top_mm, left_mm)
     for d in HW_DPIS:
         FEED[d] = BASE_FEED[d] + int(round(top_mm / FEED_STEP_MM))
         X_OFFSET[d] = min(max(0, BASE_X_OFFSET[d] + int(round(left_mm * d / 25.4))), width(d) - visible(d))
@@ -85,19 +115,16 @@ def visible(dpi=300):
 OP_SIZES = {'CO': 5, 'CI': 4, 'BO': 2, 'BI': 1, 'WAIT': 3, 'SLEEP': 1}
 # Register write 0x01 = 0x81: end of a calibration pass (scan bit 0x40 cleared).
 SCAN_STOP = b'\x01\x81'
+# Register write 0x0f = 0xff: start of a pass (motor).
+SCAN_START = b'\x0f\xff'
 
 
-def load_program(rows, lamp_off=False, dpi=300):
-    """Captured program up to and including the scan start of the image pass.
-
-    Programs of 1200/2400 dpi contain the Windows driver's calibration passes
-    (each with its own start write); the image pass is the last start. Its
-    line count (0x25) and feed (0x3d) writes are patched.
-    """
-    check_dpi(dpi)
-    blob = bytearray((DATA / ('hp_%d.bin' % dpi)).read_bytes())
-    ops, line_index, feed_index, starts = [], None, None, []
-    for line in (DATA / ('hp_%d.txt' % dpi)).read_text().splitlines():
+def read_program(name):
+    """(operations, payload) of a captured program of the selected model."""
+    data = MODELS[model]['data']
+    blob = bytearray((data / (name + '.bin')).read_bytes())
+    ops = []
+    for line in (data / (name + '.txt')).read_text().splitlines():
         fields = line.split()
         if not fields:
             continue
@@ -108,6 +135,21 @@ def load_program(rows, lamp_off=False, dpi=300):
             offset, length = nums[-2:]
             if min(offset, length) < 0 or offset + length > len(blob):
                 raise ValueError('Captured payload out of bounds')
+        ops.append((kind, nums))
+    return ops, blob
+
+
+def load_program(rows, lamp_off=False, dpi=300):
+    """Captured program up to and including the scan start of the image pass.
+
+    Programs of 1200/2400 dpi contain the Windows driver's calibration passes
+    (each with its own start write); the image pass is the last start. Its
+    line count (0x25) and feed (0x3d) writes are patched.
+    """
+    check_dpi(dpi)
+    program, blob = read_program('hp_%d' % dpi)
+    ops, line_index, feed_index, copy_index, starts = [], None, None, None, []
+    for kind, nums in program:
         if kind == 'CO' and nums[0:2] == [4, 0x83]:
             off, length = nums[-2:]
             for i in range(off, off + length - 1, 2):
@@ -115,13 +157,17 @@ def load_program(rows, lamp_off=False, dpi=300):
                     line_index = len(ops)
                 if blob[i] == 0x3d:
                     feed_index = len(ops)
-            if length == 2 and blob[off:off+2] == b'\x0f\xff':
+                if blob[i] == 0x45:  # second copy of the line count
+                    copy_index = len(ops)
+            if length == 2 and blob[off:off+2] == SCAN_START:
                 starts.append((len(ops), line_index, feed_index))
         ops.append((kind, nums))
     if not starts or starts[-1][1] is None or starts[-1][2] is None:
         raise ValueError('Missing captured start/geometry writes')
     start, line_index, feed_index = starts[-1]
     patches = [(line_index, 0x25, rows * 3)]
+    if model == SCANJET_300 and copy_index is not None:
+        patches.append((copy_index, 0x45, rows * 3))
     if FEED[dpi] is not None:
         patches.append((feed_index, 0x3d, FEED[dpi]))
     for idx, address, value in patches:
@@ -149,9 +195,11 @@ class Scanner:
         import usb.core
         import usb.util
         self.core, self.util = usb.core, usb.util
-        self.dev = usb.core.find(idVendor=0x03f0, idProduct=0x1c05)
+        self.dev = usb.core.find(custom_match=lambda d: d.idVendor == VENDOR
+                                 and d.idProduct in MODELS)
         if self.dev is None:
-            raise RuntimeError('HP Scanjet 200 (03f0:1c05) not found on USB')
+            raise RuntimeError('HP Scanjet 200 or 300 (03f0:1c05, 03f0:1d05) not found on USB')
+        select_model(self.dev.idProduct)
         self.claimed = False
         self.detached = False
 
@@ -216,6 +264,9 @@ class Scanner:
         self.bo(data)
 
     def boot(self):
+        if model == SCANJET_300:
+            self.boot_300()
+            return
         boot = json.loads((DATA / 'boot.json').read_text())
         for addr, value in boot['registers']:
             self.wr(addr, value)
@@ -235,11 +286,38 @@ class Scanner:
             self.ahb(0x10000000 + i * 0x4000, boot['slope'])
             self.wr(after, 0)
 
+    def boot_300(self):
+        """Start-up after plugging in, when the home sensor is still off (no
+        movement). The scan programs contain the rest of the setup."""
+        if self.reg(0x101) & 8:
+            return
+        ops, blob = read_program('hp_init')
+        if any(k == 'CO' and blob[n[3]:n[3]+n[4]] == SCAN_START for k, n in ops):
+            raise ValueError('The start-up program must not start the motor')
+        self.run(ops, blob)
+
+    def finish_300(self):
+        """Last writes of the Windows driver after a scan."""
+        for addr, value in ((0x01, 0x80), (0x01, 0x80), (0x09, 0), (0x01, 0x80), (0x0d, 7)):
+            self.wr(addr, value)
+
+    def check_home(self):
+        """The Windows driver starts a pass only with the carriage at home."""
+        status = self.reg(0x101)
+        if not status & 8 or status & 1:
+            raise RuntimeError('Carriage is not home (0x%02x): scan not started' % status)
+
     def replay(self, rows, lamp_off=False, dpi=300):
-        ops, blob = load_program(rows, lamp_off, dpi)
+        self.run(*load_program(rows, lamp_off, dpi))
+
+    def run(self, ops, blob):
+        """Send the operations of a captured program."""
         for kind, nums in ops:
             if kind == 'CO':
                 req, val, idx, off, length = nums
+                if (model == SCANJET_300 and (req, val) == (4, 0x83)
+                        and blob[off:off+length] == SCAN_START):
+                    self.check_home()
                 if req in (4, 12):
                     self.co(req, val, idx, blob[off:off+length])
                 if (req, val) == (4, 0x83) and blob[off:off+length] == SCAN_STOP:
@@ -354,6 +432,8 @@ class Scanner:
                 except Exception:
                     LOG.exception('Failed to park carriage')
                     raise
+                if model == SCANJET_300:
+                    self.finish_300()
         if received != expected:
             raise RuntimeError('Incomplete frame')
 
@@ -370,6 +450,28 @@ def raw_planes(raw, rows, dpi=300):
 def rgb_rows(planes, r0, r1):
     """Rows r0:r1 as (n, width, 3); each sensor line arrives mirrored."""
     return planes[r0:r1, :, ::-1].transpose(0, 2, 1)
+
+
+# The sensor reads red, green and blue one after the other while the carriage
+# moves, so red lies 1/3 line too low and blue 1/3 line too high: coloured
+# fringes at horizontal edges. Cubic (Catmull-Rom) weights for the value 1/3
+# line further on, for the lines -1, 0, 1, 2. Measured on the Scanjet 300 at
+# all resolutions; not checked on the Scanjet 200, so not used there.
+THIRD = (-2/27, 7/9, 1/3, -1/27)
+
+
+def align_colors(rgb, before, after):
+    """Move red and blue onto the green lines. rgb has before/after extra lines
+    around the result; missing ones (page edge) are repeated."""
+    import numpy as np
+    n = len(rgb) - before - after
+    y = np.arange(before, before + n)
+    out = rgb[before:before + n].copy()
+    for channel, step in ((0, 1), (2, -1)):
+        out[..., channel] = sum(
+            weight * rgb[np.clip(y + step * k, 0, len(rgb) - 1), :, channel]
+            for k, weight in zip((-1, 0, 1, 2), THIRD))
+    return out
 
 
 def raw_image(raw, rows, dpi=300):
@@ -460,7 +562,12 @@ def decode_strips(raw, rows, calibration=None, dpi=300, crop=None, bits=8):
         offset, denom = low, max(1, high - low)  # float64 like the original decoder
     for r in range(y0, y1, STRIP):
         e = min(y1, r + STRIP)
-        linear = np.clip((rgb_rows(planes, r, e)[:, o+x0:o+x1].astype(np.float32) - offset) / denom, 0, 1)
+        extra = 2 if model == SCANJET_300 else 0
+        a, b = max(0, r - extra), min(rows, e + extra)
+        linear = (rgb_rows(planes, a, b)[:, o+x0:o+x1].astype(np.float32) - offset) / denom
+        if extra:
+            linear = align_colors(linear, r - a, b - e)
+        linear = np.clip(linear, 0, 1)
         encoded = np.where(linear <= .0031308, linear * 12.92,
                            1.055 * np.power(linear, 1/2.4) - .055)
         yield np.rint(encoded * top).clip(0, top).astype(dtype)
@@ -477,12 +584,15 @@ def main():
     parser.add_argument('--no-calibration', action='store_true')
     parser.add_argument('--keep-raw', action='store_true')
     parser.add_argument('--verbose', action='store_true')
+    parser.add_argument('--model', choices=['200', '300'], default='200',
+                        help='for decode and check-data; otherwise the connected scanner decides')
     args = parser.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format='%(levelname)s: %(message)s')
     if not math.isfinite(args.height) or not 1 <= args.height <= 297:
         parser.error('--height must be 1..297 mm')
     dpi = args.dpi
+    select_model(SCANJET_300 if args.model == '300' else 0x1c05)
     if args.calibration is None:
         args.calibration = str(calibration_path('.', dpi))
     rows = min(page_rows(dpi), round(page_rows(dpi) * args.height / 297))
@@ -510,7 +620,8 @@ def main():
     dev = Scanner()
     try:
         if args.command == 'list':
-            print('HP Scanjet 200 03f0:1c05, bus=%s address=%s' % (dev.dev.bus, dev.dev.address))
+            print('%s %04x:%04x, bus=%s address=%s' % (MODELS[model]['name'], VENDOR, model,
+                                                     dev.dev.bus, dev.dev.address))
             return
         dev.open()
         if args.command == 'probe':

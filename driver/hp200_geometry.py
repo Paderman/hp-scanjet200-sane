@@ -306,8 +306,8 @@ def save(directory, top, left):
             path.unlink()
         return path
     tmp = path.with_suffix('.tmp')
-    tmp.write_text('# HP Scanjet 200: image start of this device, measured with the test chart\n'
-                   '# of the menu entry "HP Scanjet 200" (positive: further into the sheet).\n'
+    tmp.write_text('# HP Scanjet 200/300: image start of this device, measured with the test chart\n'
+                   '# of the menu entry "HP Scanjet 200/300" (positive: further into the sheet).\n'
                    'top-mm %.2f\nleft-mm %.2f\n' % (top, left))
     tmp.chmod(0o644)
     os.replace(str(tmp), str(path))

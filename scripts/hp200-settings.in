@@ -1,5 +1,5 @@
 #!/bin/bash
-# hp200-settings: window of the menu entry "HP Scanjet 200" (calibration,
+# hp200-settings: window of the menu entry "HP Scanjet 200/300" (calibration,
 # reminder, info). Without Qt (PySide6 or PyQt6) it starts the kdialog/zenity
 # dialogs of hp200-calibrate-gui instead. Installed by "make install".
 #

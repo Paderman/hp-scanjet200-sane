@@ -3,9 +3,9 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <action id="io.github.hp200sane.calibrate">
-    <description>Calibrate the HP Scanjet 200</description>
-    <description xml:lang="de">HP Scanjet 200 kalibrieren</description>
-    <description xml:lang="cs">Kalibrovat HP Scanjet 200</description>
+    <description>Calibrate the HP Scanjet 200/300</description>
+    <description xml:lang="de">HP Scanjet 200/300 kalibrieren</description>
+    <description xml:lang="cs">Kalibrovat HP Scanjet 200/300</description>
     <message>Authentication is required to save the scanner calibration</message>
     <message xml:lang="de">Zum Speichern der Scanner-Kalibrierung ist eine Authentifizierung nötig</message>
     <message xml:lang="cs">K uložení kalibrace skeneru je nutné ověření</message>

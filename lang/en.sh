@@ -8,7 +8,7 @@ T[build_deps]='Please install a C compiler, pkg-config, the SANE and libusb deve
 Debian/Ubuntu: sudo apt install build-essential pkg-config libsane-dev libusb-1.0-0-dev sane-utils'
 T[data_ok]='Python and captured scanner programs are OK.'
 T[installed]='Installed. Calibrate once with a white A4 sheet:
-  menu entry "HP Scanjet 200"  or  sudo hp200-calibrate all'
+  menu entry "HP Scanjet 200/300"  or  sudo hp200-calibrate all'
 T[reconnect]='If the scanner was connected during the installation, unplug it and connect it again.'
 T[profiles_kept]='The calibration profiles stay in /var/lib/hp200-sane (--purge removes them).'
 T[removed]='The hp200 driver has been removed. Other SANE backends are not affected.'
@@ -26,7 +26,7 @@ T[calibrating]='Calibrating %s dpi ...'
 T[cal_done]='Calibration saved (%s dpi). You can scan now, e.g. with Skanlite, XSane or Simple Scan.'
 
 # hp200-calibrate-gui (menu entry)
-T[title]='Calibrate HP Scanjet 200'
+T[title]='Calibrate HP Scanjet 200/300'
 T[choose]='Which resolution should be calibrated?'
 T[resolution]='Resolution'
 T[choice_all]='All: 300, 600 and 1200 dpi'
@@ -71,11 +71,11 @@ T[every_0]='Never'
 T[reminder_saved]='Reminder to calibrate again: %s.'
 
 # sane_bridge.py (reminder while scanning)
-T[old_profile_title]='HP Scanjet 200: calibration is old'
-T[old_profile]='The calibration for %s dpi is %s old. For true colours, calibrate again with a clean white A4 sheet: menu entry "HP Scanjet 200" or sudo hp200-calibrate %s.'
+T[old_profile_title]='HP Scanjet 200/300: calibration is old'
+T[old_profile]='The calibration for %s dpi is %s old. For true colours, calibrate again with a clean white A4 sheet: menu entry "HP Scanjet 200/300" or sudo hp200-calibrate %s.'
 
-# hp200_settings.py (window of the menu entry "HP Scanjet 200")
-T[ui_window_title]='HP Scanjet 200'
+# hp200_settings.py (window of the menu entry "HP Scanjet 200/300")
+T[ui_window_title]='HP Scanjet 200/300'
 T[ui_tab_calibration]='Calibration'
 T[ui_tab_reminder]='Reminder'
 T[ui_tab_info]='Info'
@@ -97,7 +97,7 @@ T[ui_reminder_intro]='The lamp of the scanner ages slowly. When a calibration pr
 T[ui_reminder_scope]='The setting applies to this user account and is stored in %s. The default for all users is set in %s.'
 T[ui_check_again]='Check again'
 T[ui_info_version]='hp200-sane version %s'
-T[ui_info_scanner_ok]='Scanner: connected (USB 03f0:1c05).'
+T[ui_info_scanner_ok]='Scanner: connected.'
 T[ui_info_scanner_missing]='Scanner: not found. Please connect it by USB.'
 T[ui_info_backend]='SANE device name: hp200:usb'
 T[ui_info_profiles]='Calibration profiles: %s'
@@ -143,7 +143,7 @@ T[geo_current]='Current correction: top %s mm, left %s mm.'
 T[geo_current_none]='Current correction: none (default values).'
 T[geo_saved]='Alignment correction saved: top %s mm, left %s mm.'
 T[geo_reset_done]='Alignment correction removed; the default values apply again.'
-T[chart_title]='HP Scanjet 200 – alignment test chart'
+T[chart_title]='HP Scanjet 200/300 – alignment test chart'
 T[chart_corner]='Corner of the scanner'
 T[chart_print]='Print on A4 at actual size (100 %%), not "fit to page". Do not fold.'
 
@@ -182,6 +182,6 @@ T[geo_next_offset]='Now push the sheet all the way against the opposite edge of 
 T[geo_corner_best]='Smallest value of %d measurements in the corner.'
 T[geo_corner_again]='Tip: for a more precise result, push the sheet flush into the corner again and press "Measure" once more. A sheet not quite against the stops makes the values larger, so the smallest one counts.'
 T[geo_result_wait]='The result appears as soon as both measurements are done.'
-T[chart_step1]='1. Place the sheet printed side down, the triangle flush in the scanner corner, close the lid and press "Measure" in the menu entry "HP Scanjet 200", tab "Alignment".'
+T[chart_step1]='1. Place the sheet printed side down, the triangle flush in the scanner corner, close the lid and press "Measure" in the menu entry "HP Scanjet 200/300", tab "Alignment".'
 T[chart_step2]='2. Push the sheet all the way against the opposite edge of the glass, so a gap remains at the corner, and press "Measure" again. The order does not matter.'
 T[chart_ruler]='No ruler is needed: the scanner measures itself where the printer put lines A and B.'

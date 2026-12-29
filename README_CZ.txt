@@ -1,4 +1,4 @@
-HP Scanjet 200 pro SANE / XSane – experimentální verze 0.1
+HP Scanjet 200/300 pro SANE / XSane – experimentální verze 0.1
 
 Rozhraní SANE v C + samostatný Python pracovní proces.
 Používá uživatelem ověřený scanjet200.py; vlastní profil se vytvoří po instalaci.
@@ -7,23 +7,23 @@ Tento balíček není oficiální ovladač HP ani součást projektu SANE.
 Kalibrační profil není přiložen. Vytvořte jej pro svůj kus skeneru.
 
 FUNKCE
-- USB ID 03f0:1c05, SANE jméno hp200:usb
+- USB ID 03f0:1c05 (Scanjet 200), 03f0:1d05 (Scanjet 300), SANE jméno hp200:usb
 - barevný RGB nebo stupně šedi, 8 nebo 16 bitů na kanál (--depth 16)
 - černobílý režim Lineart (1 bit na pixel) s nastavitelným prahem (--threshold, 0–100 %)
 - 300, 600, 1200 a 2400 dpi hardwarově, 75–200 dpi softwarově z 300 dpi;
   plocha A4, volitelný obdélník
 - 2400 dpi je pomalé (strana A4 asi 15–20 minut); kalibrace: sudo hp200-calibrate 2400
 - kalibrace sloupců a barevných kanálů z vlastního profilu
-- položka nabídky „HP Scanjet 200“: okno s kartami Kalibrace (stáří profilů,
+- položka nabídky „HP Scanjet 200/300“: okno s kartami Kalibrace (stáří profilů,
   kalibrace vybraných rozlišení), Připomenutí a Informace; vyžaduje Qt pro
   Python (PySide6 nebo PyQt6), jinak se otevřou jednoduché dialogy
 - je-li profil starší než půl roku, skenování připomene novou kalibraci
   (oznámení na ploše nejvýše jednou denně); nastavení pro vlastní účet:
-  položka nabídky „HP Scanjet 200“ → karta „Připomenutí“,
+  položka nabídky „HP Scanjet 200/300“ → karta „Připomenutí“,
   pro všechny uživatele v /etc/sane.d/hp200.conf:
   calibration-max-age 180 (dní, 0 = vypnuto)
 - kontrola zarovnání (volitelná): chybí-li u horního nebo levého okraje pruh
-  nebo je tam vidět okraj, karta „Zarovnání“ položky nabídky „HP Scanjet 200“
+  nebo je tam vidět okraj, karta „Zarovnání“ položky nabídky „HP Scanjet 200/300“
   vytiskne testovací list v jazyce uživatele; list se naskenuje dvakrát
   v libovolném pořadí (s odstupem od dorazového rohu, kdy skener vidí okraje
   papíru, a v rohu; program pozná, jak list leží),

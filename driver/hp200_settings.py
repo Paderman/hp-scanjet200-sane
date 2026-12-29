@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""HP Scanjet 200 settings window (menu entry "HP Scanjet 200").
+"""HP Scanjet 200/300 settings window (menu entry "HP Scanjet 200/300").
 
 Tabs: calibration (age of the profiles, calibrate selected resolutions through
 pkexec hp200-calibrate), reminder (after how many days scanning suggests to
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sane_bridge as bridge  # noqa: E402  (texts, profiles, settings)
 
 PROJECT = 'https://github.com/Paderman/hp-scanjet200-sane'
-USB_ID = ('03f0', '1c05')
+USB_IDS = (('03f0', '1c05'), ('03f0', '1d05'))  # Scanjet 200, Scanjet 300
 REMINDER_DAYS = (90, 180, 365, 0)
 # Where hp200-calibrate writes the profiles.
 PROFILE_DIR = '/var/lib/hp200-sane'
@@ -45,13 +45,13 @@ def version():
 
 
 def scanner_connected(root='/sys/bus/usb/devices'):
-    """True if an HP Scanjet 200 is on USB (sysfs, no USB access needed)."""
+    """True if an HP Scanjet 200/300 is on USB (sysfs, no USB access needed)."""
     for device in Path(root).glob('*'):
         try:
             ids = ((device / 'idVendor').read_text().strip(), (device / 'idProduct').read_text().strip())
         except OSError:
             continue
-        if ids == USB_ID:
+        if ids in USB_IDS:
             return True
     return False
 

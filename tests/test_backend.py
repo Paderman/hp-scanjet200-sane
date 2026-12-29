@@ -326,8 +326,8 @@ class ReminderTests(unittest.TestCase):
   self.assertTrue(b.remind_old_profile(old,600))
   self.assertEqual(len(self.sent),1)
   args,kw=self.sent[0]
-  self.assertEqual(args[:3],['notify-send','--app-name=HP Scanjet 200','--icon=scanner'])
-  self.assertEqual(args[3],'HP Scanjet 200: Kalibrierung ist alt')
+  self.assertEqual(args[:3],['notify-send','--app-name=HP Scanjet 200/300','--icon=scanner'])
+  self.assertEqual(args[3],'HP Scanjet 200/300: Kalibrierung ist alt')
   self.assertIn('600 dpi ist 200 Tage alt',args[4]);self.assertIn('hp200-calibrate 600',args[4])
   self.assertIs(kw['stdout'],b.subprocess.DEVNULL)  # never into the pixel pipe
   self.assertTrue(b.remind_old_profile(old,600));self.assertEqual(len(self.sent),1)  # same day
@@ -494,6 +494,61 @@ class SettingsWindowTests(unittest.TestCase):
   self.assertEqual([b.plural(n,'en') for n in (0,1,2)],['other','one','other'])
   self.assertEqual(h.version(),(Path('VERSION').read_text().strip()))
 
+class Scanjet300Tests(unittest.TestCase):
+ """Second model (03f0:1d05): own programs in data/300, same line format."""
+ def setUp(self):
+  import sys;sys.path.insert(0,str(Path('driver').resolve()))
+  import scanjet200
+  self.d=scanjet200;self.d.select_model(self.d.SCANJET_300)
+  self.addCleanup(self.d.select_model,0x1c05)
+ def starts(self,ops,blob):
+  return [i for i,(k,n) in enumerate(ops) if k=='CO' and n[:2]==[4,0x83] and blob[n[3]:n[3]+n[4]]==self.d.SCAN_START]
+ def test_one_start_at_the_end(self):
+  for dpi in self.d.HW_DPIS:
+   ops,blob=self.d.load_program(1,dpi=dpi)
+   self.assertEqual(self.starts(ops,blob),[len(ops)-1])
+ def test_startup_does_not_move(self):
+  ops,blob=self.d.read_program('hp_init')
+  self.assertTrue(ops);self.assertEqual(self.starts(ops,blob),[])
+ def test_both_line_counts_and_feed(self):
+  for dpi in self.d.HW_DPIS:
+   for rows in (1,self.d.page_rows(dpi)):
+    ops,blob=self.d.load_program(rows,dpi=dpi);last={}
+    for k,n in ops:
+     if k=='CO' and n[:2]==[4,0x83]:
+      for i in range(n[3],n[3]+n[4]-1,2):last[blob[i]]=blob[i+1]
+    value=lambda a:last[a]<<16|last[a+1]<<8|last[a+2]
+    self.assertEqual((value(0x25),value(0x45),value(0x3d)),(rows*3,rows*3,self.d.FEED[dpi]))
+ def test_geometry_survives_model_change(self):
+  self.d.set_geometry(1.0,0);self.addCleanup(self.d.set_geometry,0,0)
+  self.assertEqual(self.d.FEED[300],547+47)
+  self.d.select_model(0x1c05);self.assertEqual(self.d.FEED[300],464+47)
+ def test_colors_are_aligned(self):
+  import numpy as np
+  y=np.arange(40.0)[:,None];f=lambda v:np.sin(v/3)
+  rgb=np.stack([f(y-1/3),f(y),f(y+1/3)],axis=-1)
+  out=self.d.align_colors(rgb,2,2)
+  self.assertEqual(out.shape,(36,1,3))
+  self.assertLess(abs(out-out[...,1:2]).max(),.002)
+  self.assertGreater(abs(rgb-rgb[...,1:2]).max(),.1)
+  flat=np.full((1,5,3),.7);np.testing.assert_allclose(self.d.align_colors(flat,0,0),flat)
+ def test_strips_and_crop_match_full_decode(self):
+  import tempfile;import numpy as np
+  rows=self.d.STRIP+30
+  raw=np.random.default_rng(1).integers(5000,45000,(rows,3,self.d.width()),dtype=np.uint16).astype('>u2')
+  with tempfile.TemporaryDirectory() as tmp:
+   path=Path(tmp)/'f.raw';raw.tofile(str(path));cal=Path(tmp)/'c.npz';n=self.d.width()
+   np.savez(str(cal),white=np.full((n,3),46000.),dark=np.full((n,3),4000.),dpi=np.array(300))
+   full=self.d.decode(path,rows,cal,bits=16)
+   part=self.d.decode(path,rows,cal,crop=(100,rows,10,50),bits=16)
+  np.testing.assert_array_equal(part,full[100:,10:50])
+ def test_start_refused_when_not_home(self):
+  s=self.d.Scanner.__new__(self.d.Scanner)
+  for status,ok in ((0xcc,True),(0xc8,True),(0x40,False),(0xcd,False)):
+   s.reg=lambda a,v=status:v
+   if ok:s.check_home()
+   else:self.assertRaises(RuntimeError,s.check_home)
+
 class GeometryTests(unittest.TestCase):
  """Correction of the image start, analysis of the geometry test chart."""
  @classmethod
@@ -559,6 +614,8 @@ class ChartTests(unittest.TestCase):
   os.environ.pop('HP200_LANG')
   import numpy as np
   ptr=img.constBits()
+  if hasattr(ptr,'setsize'):  # PyQt6 returns a pointer without a size
+   ptr.setsize(img.sizeInBytes())
   cls.page=np.frombuffer(ptr,np.uint8,img.sizeInBytes()).reshape(3508,img.bytesPerLine())[:,:2480].copy()
  def scan(self,top_mm,left_mm):
   """Like the scanner: the image starts top_mm/left_mm into the sheet (negative: beyond it)."""
@@ -780,7 +837,7 @@ class InstallTests(unittest.TestCase):
   rc,log=self.run_gui('KDE',['1200'])
   self.assertEqual(rc,0,log)
   self.assertIn('ARGS --yes --progress --lang=de 1200',log)
-  self.assertNotIn('--combobox',log);self.assertIn('kdialog --title HP Scanjet 200 kalibrieren --msgbox',log)
+  self.assertNotIn('--combobox',log);self.assertIn('kdialog --title HP Scanjet 200/300 kalibrieren --msgbox',log)
   self.assertIn('qdbus org.kde.kdialog-1 /ProgressDialog close',log)
 
 if __name__=='__main__':unittest.main()

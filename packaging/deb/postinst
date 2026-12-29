@@ -17,7 +17,7 @@ if [ "$1" = configure ]; then
  fi
  if ! ls /var/lib/hp200-sane/calibration-*.npz >/dev/null 2>&1; then
   echo "hp200-sane: calibrate once with a white A4 sheet: menu entry" >&2
-  echo "  \"Calibrate HP Scanjet 200\" or: sudo hp200-calibrate all" >&2
+  echo "  \"Calibrate HP Scanjet 200/300\" or: sudo hp200-calibrate all" >&2
  fi
 fi
 exit 0

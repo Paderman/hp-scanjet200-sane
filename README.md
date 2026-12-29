@@ -1,6 +1,7 @@
-# HP Scanjet 200: experimental SANE backend
+# HP Scanjet 200 and 300: experimental SANE backend
 
-A standalone SANE backend for the **HP Scanjet 200, USB 03f0:1c05**.
+A standalone SANE backend for the **HP Scanjet 200, USB 03f0:1c05**, and the
+**HP Scanjet 300, USB 03f0:1d05**. Both appear as `hp200:usb`.
 Designed for Ubuntu 18.04. XSane does not need modifications.
 
 The C backend invokes a Python/libusb worker based on the USB protocol
@@ -100,7 +101,7 @@ not replace other drivers or the main `dll.conf`.
 
 No scanner-specific calibration is distributed. Close scanning applications,
 place a clean blank white A4 sheet directly on the glass and close the lid.
-Then start **HP Scanjet 200** from the application menu (Settings). Its
+Then start **HP Scanjet 200/300** from the application menu (Settings). Its
 window has three tabs: *Calibration* lists the profiles with date, age and
 state; select resolutions and press *Calibrate selected* (the administrator
 password is requested, the progress is shown in the window). *Reminder* sets
@@ -128,7 +129,7 @@ measurement. Do not commit profiles to Git.
 The lamp ages slowly. When a profile is older than half a year, scanning
 shows a reminder to calibrate again: a desktop notification at most once a
 day per resolution, and a line in the `scanimage` output. The scan itself is
-not affected. The tab *Reminder* of the menu entry **HP Scanjet 200** sets
+not affected. The tab *Reminder* of the menu entry **HP Scanjet 200/300** sets
 the time (3, 6 or 12 months or never) for the own user account, without a
 password; it is stored in `~/.config/hp200-sane/hp200.conf`. The default for all users
 is set in `/etc/sane.d/hp200.conf` (package updates keep a changed file):
@@ -141,7 +142,7 @@ calibration-max-age 180    # days; 0 turns the reminder off
 
 The image start (top and left paper edge) was measured on one scanner. If
 another device cuts off a strip at the top or left edge, or shows a margin
-there, the tab *Alignment* of the menu entry **HP Scanjet 200** corrects it.
+there, the tab *Alignment* of the menu entry **HP Scanjet 200/300** corrects it.
 Print the test chart in your language (A4, actual size 100 %) and scan it
 twice with *Measure*, face down with the triangle towards the scanner
 corner, in either order; the program tells from the paper edges in the image
@@ -191,7 +192,33 @@ which is often a RAM disk. The image itself is large too: an A4 page at
 2400 dpi has 19888 × 28064 pixels (1.7 GB in 8 bit RGB), so select only the
 area needed.
 
+## HP Scanjet 300
+
+The Scanjet 300 uses the same chip, motor tables and line format as the
+Scanjet 200. The model is chosen by the USB product ID; everything above
+applies to both, with these differences:
+
+- own USB programs in `driver/data/300`, recorded from the Windows driver
+  1.0.48. They contain the complete setup and a single pass, so there are no
+  calibration passes at 1200 and 2400 dpi
+- `hp_init` is the start-up after plugging in; it does not move the carriage
+- a pass starts only if the scanner reports the carriage at home
+- red and blue are moved by 1/3 line onto green, which removes most of the
+  coloured fringes at horizontal edges. The Scanjet 200 may need the same, but
+  this has not been checked
+- the 4800 dpi mode of the Windows driver is not supported
+
+Tested on one scanner under Linux Mint 22.3: calibration at 300, 600, 1200 and
+2400 dpi, full A4 pages at 300, 600 (72 s), 1200 (200 s) and 2400 dpi (gray,
+13 minutes), all modes and depths, partial areas, and cancelling a scan. The
+scale is within 0.25 %, and the image start agrees within 0.3 mm between the
+resolutions; it is not aligned to the paper edge yet. Without colour
+correction, grays look slightly warmer and colours a little paler than with
+the Windows driver.
+
 ## Status and limits
+
+This section describes the Scanjet 200.
 
 Direct Python capture and calibration have been confirmed on one scanner
 under Ubuntu 18.04. Detection through the installed SANE backend has been

@@ -1,4 +1,4 @@
-# HP Scanjet 200 SANE backend.
+# HP Scanjet 200/300 SANE backend.
 #   make && sudo make install                     (PREFIX=/usr/local)
 #   make PREFIX=/usr && make install PREFIX=/usr DESTDIR=pkg UDEVDIR=/usr/lib/udev/rules.d
 # Paths that the system fixes (SANE backends, SANE configuration, polkit) do
@@ -36,7 +36,7 @@ libsane-hp200.so.1: hp200.c .build-config
 	  '-DHP200_PYTHON="$(PYTHON)"' $(LDFLAGS) -o $@ $< -Wl,-soname,libsane-hp200.so.1 -lusb-1.0
 
 install: all
-	install -d -m 755 $(DESTDIR)$(DATADIR)/data $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(BINDIR) $(DESTDIR)$(APPDIR) \
+	install -d -m 755 $(DESTDIR)$(DATADIR)/data/300 $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(BINDIR) $(DESTDIR)$(APPDIR) \
 	  $(DESTDIR)$(SANE_LIBDIR) $(DESTDIR)$(SANE_CONFDIR)/dll.d $(DESTDIR)$(UDEVDIR) \
 	  $(DESTDIR)$(POLKITDIR) $(DESTDIR)$(STATEDIR)
 	install -m 644 driver/scanjet200.py driver/sane_bridge.py driver/hp200_settings.py driver/hp200_geometry.py lang.sh \
@@ -45,6 +45,7 @@ install: all
 	install -m 644 lang/*.sh $(DESTDIR)$(DATADIR)/lang/
 	install -m 644 driver/data/boot.json driver/data/hp_*.txt driver/data/hp_*.bin \
 	  $(DESTDIR)$(DATADIR)/data/
+	install -m 644 driver/data/300/hp_*.txt driver/data/300/hp_*.bin $(DESTDIR)$(DATADIR)/data/300/
 	install -m 755 libsane-hp200.so.1 $(DESTDIR)$(SANE_LIBDIR)/
 	ln -sf libsane-hp200.so.1 $(DESTDIR)$(SANE_LIBDIR)/libsane-hp200.so
 	printf 'hp200\n' > $(DESTDIR)$(SANE_CONFDIR)/dll.d/hp200
@@ -75,10 +76,10 @@ uninstall:
 	  $(DESTDIR)$(DATADIR)/hp200_settings.py $(DESTDIR)$(DATADIR)/hp200_geometry.py $(DESTDIR)$(DATADIR)/VERSION \
 	  $(DESTDIR)$(DATADIR)/lang.sh $(DESTDIR)$(DATADIR)/LICENSE $(DESTDIR)$(DATADIR)/UPSTREAM.txt \
 	  $(DESTDIR)$(DATADIR)/data/boot.json $(DESTDIR)$(DATADIR)/data/hp_*.txt \
-	  $(DESTDIR)$(DATADIR)/data/hp_*.bin $(DESTDIR)$(DATADIR)/lang/*.sh
+	  $(DESTDIR)$(DATADIR)/data/hp_*.bin $(DESTDIR)$(DATADIR)/data/300/hp_* $(DESTDIR)$(DATADIR)/lang/*.sh
 	rm -f $(DESTDIR)$(DATADIR)/__pycache__/scanjet200.*.pyc $(DESTDIR)$(DATADIR)/__pycache__/sane_bridge.*.pyc \
 	  $(DESTDIR)$(DATADIR)/__pycache__/hp200_settings.*.pyc $(DESTDIR)$(DATADIR)/__pycache__/hp200_geometry.*.pyc
-	-rmdir $(DESTDIR)$(DATADIR)/__pycache__ $(DESTDIR)$(DATADIR)/data \
+	-rmdir $(DESTDIR)$(DATADIR)/__pycache__ $(DESTDIR)$(DATADIR)/data/300 $(DESTDIR)$(DATADIR)/data \
 	  $(DESTDIR)$(DATADIR)/lang $(DESTDIR)$(DATADIR) 2>/dev/null
 
 clean:
