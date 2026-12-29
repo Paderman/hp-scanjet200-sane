@@ -160,7 +160,7 @@ set_reminder() {
  local days
  days=$(choose_reminder) || exit 0
  mkdir -p -- "$(dirname -- "$USER_CONFIG")" || exit 1
- printf '%s\n' '# HP Scanjet 200: set with the menu entry, see /etc/sane.d/hp200.conf.' \
+ printf '%s\n' '# HP Scanjet 200/300: set with the menu entry, see /etc/sane.d/hp200.conf.' \
   "calibration-max-age $days" > "$USER_CONFIG" || exit 1
  info "$(msg reminder_saved "$(reminder_label "$days")")"
  exit 0

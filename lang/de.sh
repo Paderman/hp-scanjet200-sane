@@ -8,7 +8,7 @@ T[build_deps]='Bitte zuerst einen C-Compiler, pkg-config, die Entwicklungsdateie
 Debian/Ubuntu: sudo apt install build-essential pkg-config libsane-dev libusb-1.0-0-dev sane-utils'
 T[data_ok]='Python und die Scanner-Programmdaten sind in Ordnung.'
 T[installed]='Installiert. Einmal mit einem weißen A4-Blatt kalibrieren:
-  Menüeintrag „HP Scanjet 200“  oder  sudo hp200-calibrate all'
+  Menüeintrag „HP Scanjet 200/300“  oder  sudo hp200-calibrate all'
 T[reconnect]='War der Scanner während der Installation angeschlossen, ihn bitte einmal aus- und wieder einstecken.'
 T[profiles_kept]='Die Kalibrierprofile bleiben in /var/lib/hp200-sane erhalten (--purge entfernt sie).'
 T[removed]='Der Treiber hp200 wurde entfernt. Andere SANE-Backends bleiben unberührt.'
@@ -26,7 +26,7 @@ T[calibrating]='Kalibrierung für %s dpi ...'
 T[cal_done]='Kalibrierung gespeichert (%s dpi). Jetzt kann gescannt werden, z. B. mit Skanlite, XSane oder Simple Scan.'
 
 # hp200-calibrate-gui (Menüeintrag)
-T[title]='HP Scanjet 200 kalibrieren'
+T[title]='HP Scanjet 200/300 kalibrieren'
 T[choose]='Welche Auflösung soll kalibriert werden?'
 T[resolution]='Auflösung'
 T[choice_all]='Alle: 300, 600 und 1200 dpi'
@@ -71,11 +71,11 @@ T[every_0]='Nie'
 T[reminder_saved]='Erinnerung an Neukalibrierung: %s.'
 
 # sane_bridge.py (Erinnerung beim Scannen)
-T[old_profile_title]='HP Scanjet 200: Kalibrierung ist alt'
-T[old_profile]='Die Kalibrierung für %s dpi ist %s alt. Für naturgetreue Farben mit einem sauberen weißen A4-Blatt neu kalibrieren: Menüeintrag „HP Scanjet 200“ oder sudo hp200-calibrate %s.'
+T[old_profile_title]='HP Scanjet 200/300: Kalibrierung ist alt'
+T[old_profile]='Die Kalibrierung für %s dpi ist %s alt. Für naturgetreue Farben mit einem sauberen weißen A4-Blatt neu kalibrieren: Menüeintrag „HP Scanjet 200/300“ oder sudo hp200-calibrate %s.'
 
-# hp200_settings.py (Fenster des Menüeintrags „HP Scanjet 200“)
-T[ui_window_title]='HP Scanjet 200'
+# hp200_settings.py (Fenster des Menüeintrags „HP Scanjet 200/300“)
+T[ui_window_title]='HP Scanjet 200/300'
 T[ui_tab_calibration]='Kalibrierung'
 T[ui_tab_reminder]='Erinnerung'
 T[ui_tab_info]='Info'
@@ -97,7 +97,7 @@ T[ui_reminder_intro]='Die Lampe des Scanners altert langsam. Ist ein Kalibrierpr
 T[ui_reminder_scope]='Die Einstellung gilt für dieses Benutzerkonto und wird in %s gespeichert. Der Standard für alle Benutzer wird in %s festgelegt.'
 T[ui_check_again]='Erneut prüfen'
 T[ui_info_version]='hp200-sane Version %s'
-T[ui_info_scanner_ok]='Scanner: angeschlossen (USB 03f0:1c05).'
+T[ui_info_scanner_ok]='Scanner: angeschlossen.'
 T[ui_info_scanner_missing]='Scanner: nicht gefunden. Bitte per USB anschließen.'
 T[ui_info_backend]='SANE-Gerätename: hp200:usb'
 T[ui_info_profiles]='Kalibrierprofile: %s'
@@ -143,7 +143,7 @@ T[geo_current]='Aktuelle Korrektur: oben %s mm, links %s mm.'
 T[geo_current_none]='Aktuelle Korrektur: keine (Standardwerte).'
 T[geo_saved]='Korrektur der Ausrichtung gespeichert: oben %s mm, links %s mm.'
 T[geo_reset_done]='Korrektur der Ausrichtung entfernt; es gelten wieder die Standardwerte.'
-T[chart_title]='HP Scanjet 200 – Testblatt für die Ausrichtung'
+T[chart_title]='HP Scanjet 200/300 – Testblatt für die Ausrichtung'
 T[chart_corner]='Anschlagecke des Scanners'
 T[chart_print]='Auf A4 in Originalgröße (100 %%) drucken, nicht „An Seite anpassen“. Nicht falten.'
 
@@ -182,6 +182,6 @@ T[geo_next_offset]='Jetzt das Blatt ganz an den gegenüberliegenden Rand des Gla
 T[geo_corner_best]='Kleinster Wert aus %d Messungen in der Ecke.'
 T[geo_corner_again]='Tipp: Für ein genaueres Ergebnis das Blatt neu bündig in die Ecke schieben und noch einmal „Messen“ drücken. Liegt das Blatt nicht ganz am Anschlag, werden die Werte größer; gezählt wird deshalb der kleinste.'
 T[geo_result_wait]='Das Ergebnis erscheint, sobald beide Messungen vorliegen.'
-T[chart_step1]='1. Das Blatt mit der bedruckten Seite nach unten und dem Dreieck zur Anschlagecke bündig in die Anschlagecke legen, Deckel schließen und im Menüeintrag „HP Scanjet 200“, Tab „Ausrichtung“, „Messen“ drücken.'
+T[chart_step1]='1. Das Blatt mit der bedruckten Seite nach unten und dem Dreieck zur Anschlagecke bündig in die Anschlagecke legen, Deckel schließen und im Menüeintrag „HP Scanjet 200/300“, Tab „Ausrichtung“, „Messen“ drücken.'
 T[chart_step2]='2. Das Blatt ganz an den gegenüberliegenden Rand des Glases schieben, so dass an der Anschlagecke ein Spalt bleibt, und noch einmal „Messen“ drücken. Die Reihenfolge ist egal.'
 T[chart_ruler]='Ein Lineal wird nicht benötigt: Der Scanner misst selbst, wo der Drucker die Linien A und B hingesetzt hat.'

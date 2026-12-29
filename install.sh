@@ -1,5 +1,5 @@
 #!/bin/bash
-# install.sh: build and install the HP Scanjet 200 backend on this computer.
+# install.sh: build and install the HP Scanjet 200/300 backend on this computer.
 #
 #   sudo bash install.sh
 #

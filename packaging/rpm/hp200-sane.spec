@@ -3,7 +3,7 @@
 Name:           hp200-sane
 Version:        0.3.4
 Release:        1%{?dist}
-Summary:        SANE backend for the HP Scanjet 200 flatbed scanner
+Summary:        SANE backend for the HP Scanjet 200/300 flatbed scanner
 License:        MIT
 URL:            https://github.com/monteko/hp-scanjet200-sane
 Source0:        %{name}-%{version}.tar.gz
@@ -28,12 +28,12 @@ Recommends:     (python3-pyside6 or python3-pyqt6 or python3-PyQt6)
 Recommends:     (kdialog or zenity)
 
 %description
-Experimental SANE backend for the HP Scanjet 200 (USB 03f0:1c05). It replays
-the USB programs of the Windows driver: 300, 600 and 1200 dpi in hardware,
-75 to 200 dpi scaled from 300 dpi, colour and greyscale.
+Experimental SANE backend for the HP Scanjet 200/300 (USB 03f0:1c05,
+03f0:1d05). It replays the USB programs of the Windows driver: 300, 600 and
+1200 dpi in hardware, 75 to 200 dpi scaled from 300 dpi, colour and greyscale.
 
 After installation calibrate once with a white A4 sheet: menu entry
-"HP Scanjet 200" or "sudo hp200-calibrate all".
+"HP Scanjet 200/300" or "sudo hp200-calibrate all".
 
 %global udevdir %(pkg-config --variable=udevdir udev)
 
